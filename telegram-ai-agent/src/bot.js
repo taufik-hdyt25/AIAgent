@@ -98,8 +98,10 @@ bot.api.config.use(async (prev, method, payload, signal) => {
       lastPollingActivity = Date.now();
     } else if (["sendMessage", "editMessageText", "sendChatAction", "sendPhoto", "sendDocument"].includes(method)) {
       const result = res?.result;
+      const outgoingText = typeof payload?.text === "string" ? payload.text : "";
+      const outgoingPreview = outgoingText ? JSON.stringify(outgoingText.slice(0, 500)) : "-";
       console.log(
-        `[Telegram API OK] method=${method} chat=${payload?.chat_id ?? "-"} message_id=${result?.message_id ?? "-"}`
+        `[Telegram API OK] method=${method} chat=${payload?.chat_id ?? "-"} message_id=${result?.message_id ?? "-"} text_len=${outgoingText.length} text_preview=${outgoingPreview}`
       );
     }
     return res;

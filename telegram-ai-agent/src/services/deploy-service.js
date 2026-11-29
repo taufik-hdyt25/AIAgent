@@ -51,6 +51,8 @@ export async function setProjectDeployCommand(targetKey, command) {
   return config;
 }
 
+const HIDDEN_PROJECTS = new Set(["wd"]);
+
 export async function listProjectDeployTargets() {
   let entries = [];
   try {
@@ -58,7 +60,7 @@ export async function listProjectDeployTargets() {
     entries = await readdir(PROJECTS_DIR, { withFileTypes: true });
     const projects = [];
     for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      if (!entry.isDirectory() || entry.name.startsWith(".") || HIDDEN_PROJECTS.has(entry.name.toLowerCase())) continue;
       const projectPath = path.resolve(PROJECTS_DIR, entry.name);
       const gitDir = path.join(projectPath, ".git");
       if (!fsExists(gitDir)) continue;
@@ -97,6 +99,25 @@ export async function executeProjectUpdate({ project, restartOnly = false, trigg
   const targets = await listProjectDeployTargets();
   const selected = targets.find((item) => item.name === String(project || "").trim());
   if (!selected) throw new Error("Project tidak ditemukan atau bukan repository Git di folder /projects");
+
+  const branch = (await execAsync("git branch --show-current", { cwd: selected.path })).stdout.trim() || "main";
+  if (!restartOnly) {
+    await execAsync(`git fetch origin ${branch}`, { cwd: selected.path, timeout: 120000 });
+    const localCommit = (await execAsync("git rev-parse HEAD", { cwd: selected.path })).stdout.trim();
+    const remoteCommit = (await execAsync(`git rev-parse origin/${branch}`, { cwd: selected.path })).stdout.trim();
+    if (localCommit === remoteCommit) {
+      return {
+        success: true,
+        updated: false,
+        project: selected.name,
+        branch,
+        currentCommit: localCommit.slice(0, 8),
+        latestCommit: remoteCommit.slice(0, 8),
+        durationSec: 0,
+        output: "Project sudah versi terbaru; tidak ada pull/build yang dijalankan.",
+      };
+    }
+  }
 
   const config = await getDeployConfig();
   const configured = config.projectCommands[selected.name];
