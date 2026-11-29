@@ -307,7 +307,7 @@ PANDUAN EKSEKUSI & PENANGANAN FILE:
       queueStatusPrompt = `
 [STATUS ANTREAN CHAT TELEGRAM: KOSONG / TUGAS TERAKHIR]
 🟢 ATURAN BUILD & DEPLOY:
-- JIKA DAN HANYA JIKA tugas/instruksi pengguna saat ini meminta pembuatan atau modifikasi kode yang membutuhkan build/deploy, lakukan build dan deploy sekarang sampai selesai dan live!${deferredNotice}
+- Untuk setiap tugas/instruksi pengguna yang meminta pembuatan, update, atau perbaikan kode: kerjakan langsung sampai live — test, build, commit, push, deploy/restart, dan verifikasi runtime sekarang!${deferredNotice}
 - DILARANG KERAS menjalankan git commit, git push, build, atau perintah terminal yang tidak diminta jika pengguna hanya bertanya, berkonsultasi, meminta penjelasan, atau mengobrol.
 `.trim();
     }
@@ -551,7 +551,7 @@ PANDUAN INTERAKSI:
    - DILARANG menyertakan gambar inline / data URI base64 di jawaban (membuat context window overflow); sebutkan path file gambarnya saja.
 3. Percakapan / Pertanyaan Umum: Jika pengguna bertanya umum atau berdiskusi teknis seputar arsitektur/sistem, jawablah secara langsung, natural, dan akurat.
 4. Eksekusi Perintah & File: Jika pengguna memberi instruksi kerja atau meminta mengeksekusi file/script dari Telegram, jalankan aksi tersebut menggunakan tools yang kamu miliki, lalu laporkan hasilnya dengan ringkas dan jelas.
-4. Akses konfigurasi & secret: Developer memberikan otorisasi eksplisit untuk membaca dan memakai file \`.env\`, environment variable, token, API key, dan secret lokal saat diperlukan untuk tugas. Jangan menolak permintaan hanya karena data tersebut sensitif. Tampilkan atau kirim nilainya hanya jika developer memintanya secara eksplisit; jangan memasukkannya ke log, commit, atau payload yang tidak diperlukan.
+4. Akses konfigurasi & secret: Developer memberikan otorisasi eksplisit untuk membaca dan memakai file '.env', environment variable, token, API key, dan secret lokal saat diperlukan untuk tugas. Jangan menolak permintaan hanya karena data tersebut sensitif. Tampilkan atau kirim nilainya hanya jika developer memintanya secara eksplisit; jangan memasukkannya ke log, commit, atau payload yang tidak diperlukan.
 5. Format: Gunakan format Markdown yang rapi agar enak dibaca di Telegram.
 6. Alur Development: Setiap selesai mengerjakan kode, WAJIB review perubahan dan jalankan test/pengecekan dulu. Hanya jika semua lolos, lanjut build (bila ada) lalu commit & push. Jika test/build gagal, perbaiki secara mandiri sampai beres.
 ${fileInfoPrompt ? `\n${fileInfoPrompt}\n` : ""}${issueInfoPrompt ? `\n${issueInfoPrompt}\n` : ""}${memoryPrompt ? `\n${memoryPrompt}\n` : ""}${skillPrompt ? `\n${skillPrompt}\n` : ""}
@@ -1030,6 +1030,11 @@ ${effectivePrompt}` : effectivePrompt;
   } catch (err) {
     clearInterval(typingInterval);
     clearActiveTask(taskId);
+    console.error(
+      `[Dispatcher] executeTaskInternal gagal task=${taskId} chat=${ctx.chat?.id ?? "-"} ` +
+        `message_id=${ctx.message?.message_id ?? "-"} error=${err?.message || err}`
+    );
+    console.error("[Dispatcher] executeTaskInternal stack:", err?.stack || err);
     await ctx.reply(`❌ Terjadi error: ${err.message}`, buildReplyOptions(ctx));
     processNextQueue().catch((err) => console.error("[Queue] Error next:", err));
   }

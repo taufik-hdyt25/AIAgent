@@ -1,4 +1,4 @@
-# AIAgent - Project Architecture
+# TH-Agent - Project Architecture
 
-* **Direktori:** `projects/AIAgent`
+* **Direktori:** `projects/TH-Agent`
 * **Stack:** Standard Application

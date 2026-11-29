@@ -85,10 +85,13 @@ const autoAnalyzeCheckbox = document.getElementById("autoAnalyze");
 const autoFixCheckbox = document.getElementById("autoFix");
 const deployCommandInput = document.getElementById("deployCommand");
 const btnTestDeploy = document.getElementById("btnTestDeploy");
-const projectUpdateSelect = document.getElementById("projectUpdateSelect");
-const btnProjectUpdate = document.getElementById("btnProjectUpdate");
-const projectUpdateStatus = document.getElementById("projectUpdateStatus");
-const projectUpdateReport = document.getElementById("projectUpdateReport");
+const btnCheckUpdate = document.getElementById("btnCheckUpdate");
+const btnApplyUpdate = document.getElementById("btnApplyUpdate");
+const btnRestartService = document.getElementById("btnRestartService");
+const updateStatus = document.getElementById("updateStatus");
+const projectDeploySelect = document.getElementById("projectDeploySelect");
+const projectsList = document.getElementById("projectsList");
+const btnRefreshProjects = document.getElementById("btnRefreshProjects");
 
 // Sentry & Server Health Elements
 const sentryEnabledCheckbox = document.getElementById("sentryEnabled");
@@ -1427,67 +1430,149 @@ form.addEventListener("submit", async (e) => {
   }
 });
 
-async function loadWorkspaceProjects() {
-  if (!projectUpdateSelect) return;
+async function loadDeployProjects() {
+  if (!projectDeploySelect && !projectsList) return;
   try {
-    const res = await fetch("/api/projects");
+    const res = await fetch("/api/projects", { cache: "no-store" });
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || "Gagal membaca project");
-    projectUpdateSelect.innerHTML = '<option value="">Pilih project...</option>';
-    data.projects.forEach((project) => {
-      const option = document.createElement("option");
-      option.value = project.name;
-      option.textContent = `${project.name}${project.packageName ? ` · ${project.packageName}` : ""}`;
-      projectUpdateSelect.appendChild(option);
-    });
+    if (projectsList) {
+      projectsList.innerHTML = "";
+      if (!data.projects?.length) {
+        projectsList.innerHTML = '<div class="form-help">Belum ada repository Git di folder /projects.</div>';
+      }
+      for (const project of data.projects || []) {
+        const row = document.createElement("div");
+        row.className = "project-row";
+        row.innerHTML = `<div><strong>${escapeHtml(project.name)}</strong><small>${project.hasCompose ? "Docker Compose" : project.hasPackage ? "Node.js" : "Git project"} · ${escapeHtml(project.path)}</small></div><button type="button" class="btn btn-primary btn-project-update" data-project="${escapeHtml(project.name)}">Update / Build</button>`;
+        row.querySelector("button").addEventListener("click", () => updateProjectFromList(project.name, row.querySelector("button")));
+        projectsList.appendChild(row);
+      }
+    }
   } catch (err) {
-    projectUpdateSelect.innerHTML = '<option value="">Project gagal dimuat</option>';
-    if (projectUpdateStatus) projectUpdateStatus.textContent = `Gagal memuat project: ${err.message}`;
+    if (projectDeploySelect) projectDeploySelect.innerHTML = '<option value="">Gagal memuat project</option>';
+    showToast(`Project gagal dimuat: ${err.message}`, "error");
   }
 }
 
-if (btnProjectUpdate) {
-  btnProjectUpdate.addEventListener("click", async () => {
-    const project = projectUpdateSelect?.value;
-    if (!project) return showToast("Pilih project terlebih dahulu.", "error");
-    btnProjectUpdate.disabled = true;
-    projectUpdateStatus.textContent = `Agent sedang mengecek perubahan pada ${project}...`;
-    if (projectUpdateReport) projectUpdateReport.style.display = "none";
-    try {
-      const res = await fetch("/api/projects/update", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || "Update project gagal");
-      const result = data.result;
-      const verification = result.verification?.results || [];
-      projectUpdateStatus.textContent = result.success
-        ? `✅ ${project} selesai. Perubahan: ${result.changed ? "ditemukan" : "tidak ada"}. Verifikasi berhasil.`
-        : `⚠️ ${project} belum selesai — periksa laporan agent dan hasil verifikasi.`;
-      if (projectUpdateReport) {
-        projectUpdateReport.style.display = "block";
-        projectUpdateReport.textContent = [
-          `Commit: ${result.before} → ${result.after}`,
-          `File terdampak: ${(result.update?.files || []).join(", ") || "tidak ada"}`,
-          `Sinyal field/schema/API: ${(result.update?.fieldSignals || []).length}`,
-          `Agent: ${result.agent?.ok ? "PASS" : "FAIL"}`,
-          ...verification.map((item) => `${item.ok ? "✅" : "❌"} ${item.command}`),
-          "\nRingkasan agent:\n" + (result.agent?.output || result.agent?.error || "-").slice(-6000),
-        ].join("\n");
-      }
-      showToast(result.success ? "✅ Update & Build berhasil diverifikasi." : "⚠️ Update selesai tetapi verifikasi gagal.", result.success ? "success" : "error", 8000);
-    } catch (err) {
-      projectUpdateStatus.textContent = `❌ Update gagal: ${err.message}`;
-      showToast(`Update project gagal: ${err.message}`, "error", 8000);
-    } finally {
-      btnProjectUpdate.disabled = false;
-    }
-  });
+async function updateProjectFromList(project, button) {
+  if (!window.confirm(`Update / build project ${project}?\n\nHanya project ini yang akan di-pull dari GitHub, lalu install/build jika ada perubahan.`)) return;
+  button.disabled = true;
+  button.textContent = "Updating...";
+  try {
+    const res = await fetch("/api/projects/update", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project }) });
+    const data = await res.json();
+    if (!res.ok || !data.ok || !data.result?.success) throw new Error(data.error || data.result?.output || "Update gagal");
+    showToast(`✅ ${project} berhasil di-update (${data.result.durationSec || 0}s).`, "success", 8000);
+  } catch (err) {
+    showToast(`❌ ${project}: ${err.message}`, "error", 8000);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Update / Build";
+  }
 }
 
-loadWorkspaceProjects();
+async function runSelectedProjectUpdate(restartOnly = false) {
+  const project = projectDeploySelect?.value;
+  if (!project) return showToast("Pilih project di folder /projects terlebih dahulu.", "error");
+  const action = restartOnly ? "restart" : "pull, build/deploy, dan restart";
+  if (!window.confirm(`Jalankan ${action} untuk project ${project}?`)) return;
+  const button = restartOnly ? btnRestartService : btnApplyUpdate;
+  button.disabled = true;
+  try {
+    const res = await fetch("/api/projects/update", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project, restartOnly }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Operasi project gagal");
+    updateStatus.textContent = `${project}: selesai`;
+    showToast(`✅ ${project} berhasil diproses (${data.result?.durationSec || 0}s).`, "success", 8000);
+  } catch (err) {
+    showToast(`${project} gagal: ${err.message}`, "error", 8000);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// Update dan restart project dari Web UI
+async function checkProjectUpdate() {
+  if (!btnCheckUpdate) return;
+  const project = projectDeploySelect?.value;
+  if (project) {
+    btnCheckUpdate.disabled = true;
+    try {
+      const res = await fetch("/api/projects/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project }) });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Gagal mengecek project");
+      const result = data.result;
+      updateStatus.textContent = result.hasUpdate ? `${project}: ${result.currentCommit} → ${result.latestCommit}` : `${project}: sudah terbaru (${result.currentCommit})`;
+      showToast(result.hasUpdate ? `Update tersedia untuk ${project}.` : `${project} sudah versi terbaru.`, result.hasUpdate ? "info" : "success");
+    } catch (err) {
+      updateStatus.textContent = "Gagal mengecek";
+      showToast(`Error: ${err.message}`, "error");
+    } finally {
+      btnCheckUpdate.disabled = false;
+    }
+    return;
+  }
+  btnCheckUpdate.disabled = true;
+  try {
+    const res = await fetch("/api/update/check", { cache: "no-store" });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Gagal mengecek update");
+    updateStatus.textContent = data.hasUpdate
+      ? `Update tersedia: ${data.currentCommit} → ${data.latestCommit}`
+      : `Sudah terbaru (${data.currentCommit})`;
+    showToast(data.hasUpdate ? "Update tersedia di GitHub." : "Project sudah versi terbaru.", data.hasUpdate ? "info" : "success");
+  } catch (err) {
+    updateStatus.textContent = "Gagal mengecek";
+    showToast(`Error: ${err.message}`, "error");
+  } finally {
+    btnCheckUpdate.disabled = false;
+  }
+}
+
+async function applyProjectUpdate() {
+  if (!btnApplyUpdate) return;
+  if (!window.confirm("Pull kode terbaru, install/build, lalu restart service sekarang?")) return;
+  btnApplyUpdate.disabled = true;
+  try {
+    const project = projectDeploySelect?.value;
+    if (project) return runSelectedProjectUpdate(false);
+    const res = await fetch("/api/update/apply", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Update gagal");
+    showToast(data.result?.updated ? "Update berhasil. Service sedang restart..." : (data.result?.reason || "Tidak ada update."), "success", 8000);
+    updateStatus.textContent = data.result?.newCommit ? `Diterapkan: ${data.result.newCommit}` : "Tidak ada update";
+  } catch (err) {
+    showToast(`Update gagal: ${err.message}`, "error", 8000);
+  } finally {
+    btnApplyUpdate.disabled = false;
+  }
+}
+
+async function restartProjectService() {
+  if (!btnRestartService || !window.confirm("Restart service project sekarang?")) return;
+  btnRestartService.disabled = true;
+  try {
+    const project = projectDeploySelect?.value;
+    if (project) return runSelectedProjectUpdate(true);
+    const res = await fetch("/api/service/restart", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Restart gagal");
+    showToast("Service sedang direstart...", "success");
+  } catch (err) {
+    showToast(`Restart gagal: ${err.message}`, "error");
+    btnRestartService.disabled = false;
+  }
+}
+btnCheckUpdate?.addEventListener("click", checkProjectUpdate);
+btnApplyUpdate?.addEventListener("click", applyProjectUpdate);
+btnRestartService?.addEventListener("click", restartProjectService);
+btnRefreshProjects?.addEventListener("click", loadDeployProjects);
+loadDeployProjects();
 
 // Listener untuk Test Deploy via Web UI
 if (btnTestDeploy) {

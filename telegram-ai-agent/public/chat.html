@@ -12,7 +12,8 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand"><img src="/logo.png" alt="TH Agent"><div><strong>TH Agent</strong><small>Personal AI workspace</small></div></div>
       <button class="new-chat" id="newChat">＋ Chat baru</button>
-      <div class="sidebar-title">Percakapan</div>
+      <div class="sidebar-title sidebar-title-row"><span>Percakapan</span><button id="renameChat" class="sidebar-action" type="button" title="Ganti nama chat">✎</button></div>
+      <input id="chatSearch" class="chat-search" type="search" placeholder="Cari chat atau session..." autocomplete="off">
       <div id="chatList" class="chat-list"></div>
       <div class="sidebar-bottom">
         <a href="/" class="side-link">⚙ Pengaturan Agent</a>
@@ -23,29 +24,18 @@
     <main class="chat-main">
       <header class="topbar">
         <button class="icon-btn mobile-only" id="menuBtn" aria-label="Menu">☰</button>
-        <div><h1 id="chatTitle">Chat baru</h1><p id="modelLabel">Memuat model...</p></div>
+        <div><h1 id="chatTitle">Chat baru</h1><p id="sessionLabel" class="session-label"></p><p id="modelLabel">Memuat model...</p></div>
         <div class="top-actions"><select id="modelSelect" title="Pilih model"></select><button class="icon-btn" id="clearChat" title="Hapus percakapan">⌫</button></div>
       </header>
 
-      <section class="messages" id="messages">
-        <div class="welcome" id="welcome">
-          <div class="welcome-mark">✦</div>
-          <h2>Ada yang bisa saya bantu?</h2>
-          <p>Gunakan TH Agent untuk bertanya, menulis, menganalisis, atau mengolah ide.</p>
-          <div class="suggestions">
-            <button data-prompt="Jelaskan konsep ini dengan bahasa sederhana: ">Jelaskan konsep</button>
-            <button data-prompt="Buatkan rencana langkah demi langkah untuk: ">Buat rencana</button>
-            <button data-prompt="Tulis ulang teks berikut agar lebih profesional:\n\n">Tulis ulang teks</button>
-            <button data-prompt="Analisis kelebihan, kekurangan, dan rekomendasi untuk: ">Analisis sesuatu</button>
-          </div>
-        </div>
-      </section>
+      <section class="messages" id="messages"></section>
 
       <footer class="composer-wrap">
         <form id="composer" class="composer">
           <div id="attachmentPreview" class="attachment-preview"></div>
+          <div class="tools-bar"><span class="tools-label">Tools</span><label class="attach-btn" title="Lampirkan file">📎 File<input id="fileInput" type="file" hidden></label><label class="attach-btn" title="Lampirkan gambar">🖼️ Gambar<input id="imageInput" type="file" accept="image/*" hidden></label><button class="tool-btn" id="imageTool" type="button" title="Generate gambar dari prompt">🎨 Generate gambar</button></div>
           <textarea id="prompt" rows="1" placeholder="Kirim pesan ke TH Agent..." autocomplete="off"></textarea>
-          <div class="composer-footer"><div class="composer-tools"><label class="attach-btn" title="Lampirkan file">📎<input id="fileInput" type="file" hidden></label><label class="attach-btn" title="Lampirkan gambar">🖼️<input id="imageInput" type="file" accept="image/*" hidden></label><span>Enter untuk kirim · Shift+Enter untuk baris baru</span></div><button id="sendBtn" type="submit">Kirim <span>➤</span></button></div>
+          <div class="composer-footer"><div class="composer-tools"><span>Enter untuk kirim · Shift+Enter untuk baris baru</span></div><button id="sendBtn" type="submit">Kirim <span>➤</span></button></div>
         </form>
         <small class="disclaimer">TH Agent dapat membuat kesalahan. Periksa kembali informasi penting.</small>
       </footer>
