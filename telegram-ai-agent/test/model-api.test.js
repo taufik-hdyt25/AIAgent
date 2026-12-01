@@ -20,9 +20,11 @@ test('HTTP model controls preserve hidden models through refresh, provider save 
     const code = `
       import assert from 'node:assert/strict';
       const nativeFetch = globalThis.fetch;
-      globalThis.fetch = async (url, opts) => String(url).startsWith('http://gateway.test:3013')
-        ? { ok: true, status: 200, text: async () => JSON.stringify({ data: ${JSON.stringify(catalog)} }), json: async () => ({ data: ${JSON.stringify(catalog)} }) }
-        : nativeFetch(url, opts);
+      globalThis.fetch = async (url, opts) => {
+        if (!String(url).startsWith('http://gateway.test:3013')) return nativeFetch(url, opts);
+        if (String(url).endsWith('/auto/v1/models')) assert.equal(opts.headers.Authorization, 'Bearer test-key', 'Use the active AiConnect key, not the legacy proxy key');
+        return { ok: true, status: 200, text: async () => JSON.stringify({ data: ${JSON.stringify(catalog)} }), json: async () => ({ data: ${JSON.stringify(catalog)} }) };
+      };
       const { createWebServer } = await import(${JSON.stringify(serverUrl)});
       const server = createWebServer();
       await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -64,7 +66,7 @@ test('HTTP model controls preserve hidden models through refresh, provider save 
     `;
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
       cwd: dir,
-      env: { ...process.env, HOME: dir, ENV_FILE: path.join(dir, '.env'), WORKSPACE_DIR: '', PI_PROVIDER: 'p', PI_MODEL: 'codex:one', PI_SERVER_URL: 'http://gateway.test:3013/auto/v1', AICONNECT_URL: 'http://gateway.test:3013', WEB_AUTH_PASS: '', TH_ADMIN_ALLOWED_IPS: '' },
+      env: { ...process.env, HOME: dir, ENV_FILE: path.join(dir, '.env'), WORKSPACE_DIR: '', PI_PROVIDER: 'p', PI_MODEL: 'codex:one', PI_SERVER_URL: 'http://gateway.test:3013/auto/v1', PI_SERVER_API_KEY: 'test-key', CLIPROXY_CLIENT_KEY: 'stale-key', AICONNECT_API_KEY: '', AICONNECT_URL: 'http://gateway.test:3013', WEB_AUTH_PASS: '', TH_ADMIN_ALLOWED_IPS: '' },
       encoding: 'utf8', timeout: 30_000,
     });
     assert.equal(result.status, 0, result.stderr || result.error?.message);

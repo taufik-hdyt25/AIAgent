@@ -11,6 +11,9 @@ function mgmtKey() {
 }
 
 function clientKey() {
+  // A migrated AiConnect endpoint must not reuse a stale legacy CLIProxy key.
+  if (process.env.AICONNECT_API_KEY) return process.env.AICONNECT_API_KEY;
+  if (process.env.AICONNECT_URL) return process.env.PI_SERVER_API_KEY || process.env.CLIPROXY_CLIENT_KEY || "";
   return process.env.CLIPROXY_CLIENT_KEY || process.env.PI_SERVER_API_KEY || "";
 }
 
