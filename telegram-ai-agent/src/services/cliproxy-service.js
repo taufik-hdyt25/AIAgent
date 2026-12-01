@@ -1,10 +1,6 @@
-const DEFAULT_URL = "http://127.0.0.1:3013";
+import { getGatewayBaseUrl, unifiedModelUrl } from "./model-catalog.js";
 
-function baseUrl() {
-  if (process.env.AICONNECT_URL) return process.env.AICONNECT_URL.replace(/\/+$/, "");
-  if (process.env.CLIPROXY_URL) return process.env.CLIPROXY_URL.replace(/\/+$/, "");
-  return DEFAULT_URL;
-}
+const baseUrl = getGatewayBaseUrl;
 
 function aiconnectLoginUrl() {
   return `${baseUrl()}/`;
@@ -54,7 +50,9 @@ async function request(path, { method = "GET", headers = {}, body, key = "mgmt",
 }
 
 export async function getCpaStatus() {
-  const modelsRes = await request("/v1/models", { key: "client", timeoutMs: 6000 });
+  const modelPath = new URL(unifiedModelUrl(`${baseUrl()}/v1`)).pathname + "/models";
+  const basePath = new URL(baseUrl()).pathname.replace(/\/+$/, "");
+  const modelsRes = await request(modelPath.slice(basePath.length), { key: "client", timeoutMs: 6000 });
   const credsRes = await request("/v8/management/credentials", { key: "mgmt", timeoutMs: 6000 });
 
   const models = Array.isArray(modelsRes.data?.data)

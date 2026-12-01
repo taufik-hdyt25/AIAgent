@@ -228,6 +228,7 @@ async function loadSettings() {
     currentSettings = data.settings;
     availableOptions = data.options || {};
     currentCustomModels = data.customModels || {};
+    renderModelCatalog(availableOptions.piModelCatalog || []);
 
     // Populate inputs
     botTokenInput.value = currentSettings.BOT_TOKEN || "";
@@ -536,6 +537,18 @@ const allowedModelsChips = document.getElementById("allowedModelsChips");
 const inputNewModelId = document.getElementById("inputNewModelId");
 const btnAddAllowedModel = document.getElementById("btnAddAllowedModel");
 
+function renderModelCatalog(models) {
+  const list = document.getElementById("piModelCatalog");
+  if (!list) return;
+  list.replaceChildren();
+  for (const model of models) {
+    const option = document.createElement("option");
+    option.value = model.id || model;
+    option.label = model.name || option.value;
+    list.appendChild(option);
+  }
+}
+
 function getActiveEngineKey() {
   return { engine: "pi", key: "piModels", label: "PI CODING AGENT", select: piModelSelect };
 }
@@ -705,7 +718,7 @@ if (btnAddAllowedModel && inputNewModelId) {
 if (btnResetDefaultModels) {
   btnResetDefaultModels.addEventListener("click", async () => {
     const { engine, label } = getActiveEngineKey();
-    if (confirm(`Kembalikan daftar model untuk ${label} ke default bawaan?`)) {
+    if (confirm(`Tampilkan semua model dari katalog provider untuk ${label}?`)) {
       await resetAllowedModels(engine);
     }
   });
@@ -994,6 +1007,7 @@ async function loadCpaStatus() {
     cpaStatusText.textContent =
       `${data.url} · ${data.modelCount || 0} model · akun: ${credText}` +
       (data.errors?.management ? ` · management: ${data.errors.management}` : "");
+    if (data.modelSync?.synced) await loadSettings();
   } catch (err) {
     cpaStatusBadge.className = "badge";
     cpaStatusBadge.innerHTML = "✕ Error";
@@ -1289,6 +1303,8 @@ if (btnGetPiModels) {
       }
 
       const models = data.models || [];
+      availableOptions.piModelCatalog = data.catalog || models;
+      renderModelCatalog(availableOptions.piModelCatalog);
       const activeModel = data.activeModel || (models[0] ? models[0].id : "");
 
       // Update URL field jika dinormalisasi

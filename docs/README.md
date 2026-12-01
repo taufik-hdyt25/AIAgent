@@ -9,6 +9,10 @@ Dokumentasi TH Agent dikelompokkan berdasarkan fungsi agar lebih mudah ditemukan
 
 > `TH-ADMIN-INTEGRATION.local.md` adalah salinan lokal yang berisi konfigurasi sensitif. File tersebut tidak boleh dipublikasikan atau dibagikan.
 
+## Arsitektur
+
+- [Engine model gabungan](./architecture/MODEL-ENGINE.md) — katalog AiConnect bersama untuk TH Agent/Pi CLI dan pengaturan model yang ditampilkan.
+
 ## Struktur repository
 
 ```text

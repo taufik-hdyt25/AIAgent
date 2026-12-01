@@ -3,6 +3,7 @@ import path from "node:path";
 import os from "node:os";
 import { DATA_DIR } from "./env.js";
 import { getPiProviderRaw } from "../services/pi-provider-service.js";
+import { unifiedModelUrl, visibleCatalog } from "../services/model-catalog.js";
 
 const MODELS_FILE = path.join(DATA_DIR, "models.json");
 
@@ -56,15 +57,13 @@ export async function getActivePiProviderModels() {
   // Daftar kustom/whitelist hanya berlaku untuk provider tempat ia dibuat.
   // Jika provider berganti, daftar milik provider lama tidak ikut tampil.
   const custom = await loadCustomModels();
-  if (custom && custom.piProvider === providerId && Array.isArray(custom.piModels)) {
-    return custom.piModels
-      .map((m) => normalizeModelEntry(m, m?.badge))
-      .filter(Boolean);
-  }
-
-  if (provider && Array.isArray(provider.models) && provider.models.length > 0) {
+  if (provider && Array.isArray(provider.models)) {
     const badge = provider.name && provider.name !== providerId ? provider.name : providerId;
-    return provider.models.map((m) => normalizeModelEntry(m, badge)).filter(Boolean);
+    return visibleCatalog(custom, providerId, provider.models)
+      .map((m) => normalizeModelEntry(m, badge)).filter(Boolean);
+  }
+  if (custom?.piProvider === providerId && Array.isArray(custom.piModels)) {
+    return custom.piModels.map((m) => normalizeModelEntry(m, m?.badge)).filter(Boolean);
   }
 
   return [];
@@ -73,12 +72,11 @@ export async function getActivePiProviderModels() {
 export async function getModelList() {
   // Model selalu mengikuti provider yang sedang aktif (PI_PROVIDER).
   const providerModels = await getActivePiProviderModels();
-  if (providerModels.length > 0) {
-    return providerModels;
-  }
+  const provider = await getPiProviderRaw(process.env.PI_PROVIDER || "local-pi");
+  if (provider || providerModels.length > 0) return providerModels;
 
   const custom = await loadCustomModels();
-  if (custom && (!custom.piProvider || custom.piProvider === (process.env.PI_PROVIDER || "local-pi")) && Array.isArray(custom.piModels) && custom.piModels.length > 0) {
+  if (custom && (!custom.piProvider || custom.piProvider === (process.env.PI_PROVIDER || "local-pi")) && Array.isArray(custom.piModels)) {
     return custom.piModels;
   }
 
@@ -138,7 +136,7 @@ export function normalizePiUrl(rawUrl) {
 // Fetch model real-time dari provider OpenAI-compatible (misal Pi Server / LiteLLM / OpenRouter / Ollama)
 export async function fetchRemoteModels(baseUrl, apiKey) {
   if (!baseUrl) return [];
-  const cleanUrl = normalizePiUrl(baseUrl);
+  const cleanUrl = unifiedModelUrl(normalizePiUrl(baseUrl));
   if (!cleanUrl) return [];
 
   const headers = {
@@ -247,6 +245,7 @@ export async function fetchRemoteModels(baseUrl, apiKey) {
             }
           }
         }
+        if (allFoundModels.size) return Array.from(allFoundModels.values());
       }
     } catch {
       clearTimeout(timeoutId);

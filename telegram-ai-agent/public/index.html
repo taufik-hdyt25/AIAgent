@@ -349,11 +349,11 @@
                   📋 MODEL YANG DIIZINKAN MUNCUL (<span id="allowedEngineLabel">PI CODING AGENT</span>)
                 </label>
                 <button type="button" id="btnResetDefaultModels" style="font-size: 0.72rem; color: #94a3b8; background: none; border: 1px solid rgba(148,163,184,0.3); border-radius: 4px; padding: 2px 8px; cursor: pointer;">
-                  ↺ Reset ke Default
+                  ↺ Tampilkan Semua
                 </button>
               </div>
               <p style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 0.75rem;">
-                Daftar ini mengatur pilihan di dropdown Web &amp; Telegram (<code style="color: #38bdf8;">/model</code>); bukan pembatas keamanan. Get Model dapat mengganti daftar ini.
+                Katalog AiConnect menggabungkan semua provider terhubung (Codex, Antigravity, dll.) dan tersedia di Pi CLI. Daftar ini mengatur tampilan dropdown Web &amp; Telegram (<code style="color: #38bdf8;">/model</code>), bukan pembatas keamanan. Refresh / Get Model tetap mempertahankan pilihan tampilanmu.
               </p>
               
               <!-- Chips Container -->
@@ -363,7 +363,8 @@
 
               <!-- Quick Add Row -->
               <div style="display: flex; gap: 6px;">
-                <input type="text" id="inputNewModelId" class="form-input font-mono" placeholder="Ketik ID model (contoh: deepseek-chat, litellm)" style="flex: 1; font-size: 0.85rem; padding: 6px 10px;">
+                <input type="text" id="inputNewModelId" list="piModelCatalog" class="form-input font-mono" placeholder="Pilih atau ketik ID model dari katalog" style="flex: 1; font-size: 0.85rem; padding: 6px 10px;">
+                <datalist id="piModelCatalog"></datalist>
                 <button type="button" id="btnAddAllowedModel" style="font-size: 0.8rem; padding: 6px 14px; white-space: nowrap; background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 500;">
                   ➕ Tambahkan Model
                 </button>

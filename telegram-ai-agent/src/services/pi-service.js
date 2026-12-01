@@ -5,6 +5,7 @@ import { fetchRemoteModels, normalizePiUrl, loadCustomModels, saveCustomModels }
 import { updateEnvFile } from "./env-service.js";
 import { setUserPiModel, clearUserPiModels, pruneUserPiModels } from "./context-store.js";
 import { getPiProviderRaw } from "./pi-provider-service.js";
+import { unifiedModelUrl, hasCustomSelection, visibleCatalog, resolveCatalogId, modelId } from "./model-catalog.js";
 
 /**
  * Sinkronisasi konfigurasi models.json untuk Pi CLI
@@ -446,25 +447,17 @@ export async function shrinkPiSessionForContext(cwd, sessionId, { aggressive = t
   return { ...result, pruned: 0 };
 }
 
-// Sync only when the active Pi provider points to this CLIProxy instance.
-// An explicitly curated allowlist must never be replaced automatically.
+// Refresh the full catalog independently of the user's display selection.
 export async function syncCpaModelsIfActive(cpaUrl, models) {
   const providerId = process.env.PI_PROVIDER || "local-pi";
   const provider = await getPiProviderRaw(providerId);
   const activeUrl = process.env.PI_SERVER_URL || provider?.baseUrl || "";
-  const canonical = (url) => normalizePiUrl(url).replace(/\/v1$/, "");
+  const canonical = (url) => unifiedModelUrl(normalizePiUrl(url)).replace(/\/v1$/, "");
   if (!activeUrl || canonical(activeUrl) !== canonical(cpaUrl)) {
     return { synced: false, skipped: true, message: "Provider Pi aktif tidak menggunakan endpoint CLIProxy ini." };
   }
   if (!Array.isArray(models) || !models.length) {
     return { synced: false, message: "CLIProxy belum menyediakan daftar model; konfigurasi lama dipertahankan." };
-  }
-  const custom = await loadCustomModels();
-  if (custom?.piProvider === providerId && Array.isArray(custom.piModels)) {
-    const ids = (list) => list.map((m) => typeof m === "string" ? m : m.id).filter(Boolean).sort();
-    if (JSON.stringify(ids(custom.piModels)) !== JSON.stringify(ids(provider?.models || []))) {
-      return { synced: false, message: "Daftar model kustom dipertahankan. Gunakan Get Model untuk menggantinya." };
-    }
   }
   const result = await syncPiModelDirectly(activeUrl, process.env.PI_SERVER_API_KEY || provider?.apiKey || "", null, null, models);
   return { synced: result.ok, activeModel: result.activeModel, count: models.length, message: result.error };
@@ -475,7 +468,7 @@ export async function syncCpaModelsIfActive(cpaUrl, models) {
  * dan langsung mengaktifkannya sebagai model default
  */
 export async function syncPiModelDirectly(baseUrl, apiKey, userId, selectModel = null, suppliedModels = null) {
-  const targetUrl = normalizePiUrl(baseUrl || process.env.PI_SERVER_URL || "http://127.0.0.1:46315/v1");
+  const targetUrl = unifiedModelUrl(normalizePiUrl(baseUrl || process.env.PI_SERVER_URL || "http://127.0.0.1:46315/v1"));
   const targetKey = apiKey !== undefined ? apiKey : (process.env.PI_SERVER_API_KEY || "");
 
   const models = suppliedModels || await fetchRemoteModels(targetUrl, targetKey);
@@ -487,11 +480,20 @@ export async function syncPiModelDirectly(baseUrl, apiKey, userId, selectModel =
     };
   }
 
-  // Simpan daftar model dari Pi ke data/models.json
+  const providerId = process.env.PI_PROVIDER || "local-pi";
+  const previous = await getPiProviderRaw(providerId);
+  const custom = (await loadCustomModels()) || {};
+  const curated = hasCustomSelection(custom, providerId, previous?.models || []);
+  const displayModels = visibleCatalog(custom, providerId, models, previous?.models || []);
+
+  // Store display preferences separately from the full Pi CLI catalog.
   try {
-    const custom = (await loadCustomModels()) || {};
-    custom.piModels = models;
-    custom.piProvider = process.env.PI_PROVIDER || "local-pi";
+    custom.piModels = curated ? custom.piModels.map((m) => {
+      const id = resolveCatalogId(modelId(m), models) || modelId(m);
+      return typeof m === "string" ? { id, name: id } : { ...m, id };
+    }) : displayModels;
+    custom.piModelSelection = curated ? "custom" : "all";
+    custom.piProvider = providerId;
     if (!await saveCustomModels(custom)) throw new Error("Gagal menyimpan daftar model.");
   } catch (err) {
     throw new Error(`Gagal menyimpan model: ${err.message}`);
@@ -504,23 +506,25 @@ export async function syncPiModelDirectly(baseUrl, apiKey, userId, selectModel =
   // 1. Cek parameter selectModel jika ada
   let chosenModel = null;
   if (selectModel) {
-    chosenModel = models.find((m) => m.id.toLowerCase() === selectModel.toLowerCase());
+    const resolved = resolveCatalogId(selectModel, displayModels);
+    chosenModel = displayModels.find((m) => m.id === resolved);
   }
 
   // 2. Cek apakah ada model yang sudah dikonfigurasi pengguna di PI_MODEL
   if (!chosenModel) {
     const configured = (process.env.PI_MODEL || "").trim().toLowerCase();
     if (configured && configured !== "auto") {
-      chosenModel = models.find((m) => m.id.toLowerCase() === configured);
+      const resolved = resolveCatalogId(process.env.PI_MODEL, displayModels);
+      chosenModel = displayModels.find((m) => m.id === resolved);
     }
   }
 
   // 3. Jika tidak ada atau belum diatur khusus, gunakan model pertama dari server Pi
   if (!chosenModel) {
-    chosenModel = models[0];
+    chosenModel = displayModels[0];
   }
 
-  const chosenId = chosenModel.id;
+  const chosenId = chosenModel?.id || "";
 
   // Simpan ke .env & update process.env
   const envUpdates = {
@@ -531,7 +535,7 @@ export async function syncPiModelDirectly(baseUrl, apiKey, userId, selectModel =
     envUpdates.PI_SERVER_API_KEY = apiKey;
   }
   await updateEnvFile(envUpdates);
-  if (suppliedModels) await pruneUserPiModels(models.map((m) => m.id));
+  if (suppliedModels) await pruneUserPiModels(displayModels.map((m) => m.id));
   else await clearUserPiModels();
 
   if (userId) {
@@ -541,8 +545,9 @@ export async function syncPiModelDirectly(baseUrl, apiKey, userId, selectModel =
   return {
     ok: true,
     activeModel: chosenId,
-    activeName: chosenModel.name || chosenId,
+    activeName: chosenModel?.name || chosenId,
     allModels: models,
+    displayModels,
     serverUrl: targetUrl,
   };
 }

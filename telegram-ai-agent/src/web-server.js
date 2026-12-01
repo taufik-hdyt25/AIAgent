@@ -80,6 +80,7 @@ import {
   normalizePiUrl,
 } from "./config/models.js";
 import { syncPiModelDirectly, syncCpaModelsIfActive } from "./services/pi-service.js";
+import { hasCustomSelection, visibleCatalog, unifiedModelUrl } from "./services/model-catalog.js";
 import { clearUserPiModels } from "./services/context-store.js";
 import {
   listPiProviders,
@@ -1037,13 +1038,9 @@ export function createWebServer() {
         const sandboxConfig = await getSandboxConfig();
         const autonomyConfig = await getAutonomyConfig();
         const dockerStatus = await getDockerContainers();
-        const customModels = (await loadCustomModels()) || {};
         const activeProviderId = process.env.PI_PROVIDER || "local-pi";
         const piModelOptions = await getModelList();
-        const activeCustomPiModels =
-          customModels.piProvider === activeProviderId && Array.isArray(customModels.piModels)
-            ? customModels.piModels
-            : piModelOptions;
+        const activeCustomPiModels = piModelOptions;
 
         return sendJson(200, {
           ok: true,
@@ -1084,6 +1081,7 @@ export function createWebServer() {
           },
           options: {
             piModels: piModelOptions,
+            piModelCatalog: (await getPiProviderRaw(activeProviderId))?.models || [],
           },
           system: {
             platform: os.platform(),
@@ -1150,7 +1148,8 @@ export function createWebServer() {
 
         return sendJson(200, {
           ok: true,
-          models: res.allModels,
+          models: res.displayModels,
+          catalog: res.allModels,
           activeModel: res.activeModel,
           activeName: res.activeName,
           baseUrl: res.serverUrl,
@@ -1216,23 +1215,20 @@ export function createWebServer() {
 
           // Selaraskan endpoint & key bot dengan provider yang dipilih.
           if (provider?.baseUrl) {
-            updates.PI_SERVER_URL = normalizePiUrl(provider.baseUrl);
+            updates.PI_SERVER_URL = unifiedModelUrl(normalizePiUrl(provider.baseUrl));
           }
           if (provider?.apiKey) {
             updates.PI_SERVER_API_KEY = provider.apiKey;
           }
           // Selaraskan daftar model bot dengan model provider yang dipilih.
           const custom = (await loadCustomModels()) || {};
+          const curated = hasCustomSelection(custom, id, provider?.models || []);
+          const visible = visibleCatalog(custom, id, provider?.models || []);
           custom.piProvider = id;
-          if (provider?.models?.length) {
-            custom.piModels = provider.models;
-            const firstId = typeof provider.models[0] === "string"
-              ? provider.models[0]
-              : provider.models[0]?.id;
-            if (firstId) updates.PI_MODEL = firstId;
-          } else {
-            delete custom.piModels;
-          }
+          custom.piModelSelection = curated ? "custom" : "all";
+          custom.piModels = visible;
+          updates.PI_MODEL = visible.some((m) => (m.id || m) === process.env.PI_MODEL)
+            ? process.env.PI_MODEL : (visible[0]?.id || visible[0] || "");
           await saveCustomModels(custom);
 
           await updateEnvFile(updates);
@@ -1249,18 +1245,22 @@ export function createWebServer() {
           });
         }
 
+        const previousProvider = await getPiProviderRaw(payload.id);
         const savedId = await savePiProvider(payload);
         const activeId = process.env.PI_PROVIDER || "local-pi";
         if (savedId === activeId) {
           const saved = await getPiProviderRaw(savedId);
           const savedModels = Array.isArray(saved?.models) ? saved.models : [];
           const custom = (await loadCustomModels()) || {};
+          const curated = hasCustomSelection(custom, savedId, previousProvider?.models || []);
+          const visible = visibleCatalog(custom, savedId, savedModels, previousProvider?.models || []);
           custom.piProvider = savedId;
-          if (savedModels.length > 0) {
-            custom.piModels = savedModels;
-            const firstId = typeof savedModels[0] === "string" ? savedModels[0] : savedModels[0]?.id;
+          custom.piModelSelection = curated ? "custom" : "all";
+          if (visible.length > 0) {
+            custom.piModels = visible;
+            const firstId = typeof visible[0] === "string" ? visible[0] : visible[0]?.id;
             const currentId = process.env.PI_MODEL || "";
-            const stillExists = savedModels.some(
+            const stillExists = visible.some(
               (m) => (typeof m === "string" ? m : m?.id) === currentId
             );
             if (firstId && !stillExists) {
@@ -1268,7 +1268,8 @@ export function createWebServer() {
               process.env.PI_MODEL = firstId;
             }
           } else {
-            delete custom.piModels;
+            custom.piModels = [];
+            await updateEnvFile({ PI_MODEL: "" });
           }
           await saveCustomModels(custom);
         }
@@ -1288,7 +1289,9 @@ export function createWebServer() {
     // API: Status CLIProxyAPI (server 8317)
     if (pathname === "/api/cliproxy/status" && req.method === "GET") {
       try {
-        return sendJson(200, await getCpaStatus());
+        const status = await getCpaStatus();
+        const modelSync = status.modelsOk ? await syncCpaModelsIfActive(status.url, status.models) : undefined;
+        return sendJson(200, { ...status, modelSync });
       } catch (err) {
         return sendError(500, err.message);
       }
@@ -1401,18 +1404,26 @@ export function createWebServer() {
         let body = "";
         for await (const chunk of req) body += chunk;
         const payload = JSON.parse(body || "{}");
-        const existing = (await loadCustomModels()) || {
-          piModels: [],
-        };
+        const existing = (await loadCustomModels()) || {};
         const engineKey = "piModels";
+        if (["add", "remove"].includes(payload.action)) {
+          if (existing.piProvider !== (process.env.PI_PROVIDER || "local-pi") || !Array.isArray(existing.piModels)) {
+            existing.piModels = await getModelList();
+          }
+        }
 
         if (payload.action === "reset") {
           delete existing[engineKey];
           delete existing.piProvider;
+          delete existing.piModelSelection;
           await saveCustomModels(existing);
+          const models = await getModelList();
+          if (!models.some((m) => m.id === process.env.PI_MODEL)) {
+            await updateEnvFile({ PI_MODEL: models[0]?.id || "" });
+          }
           return sendJson(200, {
             ok: true,
-            message: "Daftar model berhasil direset ke default.",
+            message: "Semua model dari katalog ditampilkan.",
             customModels: existing,
             options: await getModelList(),
           });
@@ -1420,6 +1431,7 @@ export function createWebServer() {
 
         if (payload.action === "sync_remote" && Array.isArray(payload.models)) {
           existing[engineKey] = payload.models;
+          existing.piModelSelection = "custom";
           existing.piProvider = process.env.PI_PROVIDER || "local-pi";
           await saveCustomModels(existing);
           return sendJson(200, {
@@ -1431,6 +1443,7 @@ export function createWebServer() {
         }
 
         if (payload.action === "add" && payload.modelId) {
+          existing.piModelSelection = "custom";
           existing.piProvider = process.env.PI_PROVIDER || "local-pi";
           if (!Array.isArray(existing[engineKey])) {
             const currentList = await getModelList();
@@ -1442,6 +1455,7 @@ export function createWebServer() {
             existing[engineKey].push({ id, name, badge: "Custom" });
           }
           await saveCustomModels(existing);
+          if (!process.env.PI_MODEL) await updateEnvFile({ PI_MODEL: id });
           return sendJson(200, {
             ok: true,
             message: `Model '${id}' berhasil ditambahkan ke daftar yang diizinkan.`,
@@ -1451,6 +1465,7 @@ export function createWebServer() {
         }
 
         if (payload.action === "remove" && payload.modelId) {
+          existing.piModelSelection = "custom";
           existing.piProvider = process.env.PI_PROVIDER || "local-pi";
           if (!Array.isArray(existing[engineKey])) {
             const currentList = await getModelList();
@@ -1465,7 +1480,7 @@ export function createWebServer() {
           // Jika model yang dihapus sedang aktif di env, reset ke model pertama yang valid
           const current = (process.env.PI_MODEL || "").trim().toLowerCase();
           if (current === targetId) {
-            const nextModel = existing.piModels?.[0]?.id || "openai/gpt-oss-120b";
+            const nextModel = existing.piModels?.[0]?.id || "";
             await updateEnvFile({ PI_MODEL: nextModel });
             process.env.PI_MODEL = nextModel;
           }
@@ -1784,7 +1799,7 @@ export function createWebServer() {
             updates.PI_SERVER_API_KEY = String(payload.PI_SERVER_API_KEY).trim();
           }
           if (payload.PI_SERVER_URL !== undefined) {
-            updates.PI_SERVER_URL = normalizePiUrl(String(payload.PI_SERVER_URL).trim());
+            updates.PI_SERVER_URL = unifiedModelUrl(normalizePiUrl(String(payload.PI_SERVER_URL).trim()));
           }
           if (payload.GITHUB_TOKEN !== undefined) {
             updates.GITHUB_TOKEN = String(payload.GITHUB_TOKEN).trim();
@@ -1986,6 +2001,7 @@ export function startWebServer(
   server.listen(PORT, HOST, () => {
     const shown = HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST;
     console.log(`🌐 Web UI Settings aktif di: http://${shown}:${PORT} (bind ${HOST})`);
+    void syncCpaAfterCredentialChange();
   });
 
   server.on("error", (err) => {
