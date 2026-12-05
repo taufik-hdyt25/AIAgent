@@ -154,6 +154,7 @@ import {
   getProjectReports,
   getProjectReport,
   getProjectReportEvents,
+  subscribeProjectReports,
 } from "./services/project-report-service.js";
 
 // MIME Types untuk file statis
@@ -188,6 +189,16 @@ const UNIVERSAL_AI_BODY_MAX = 128 * 1024;
 const TH_ADMIN_OUTPUT_LIMITS = Object.freeze({ shortDescription: { min: 80, max: 500 }, fullDescription: { min: 250, max: 12_000 }, legalDocument: { min: 500, max: 40_000 } });
 const TH_ADMIN_ALLOWED_IPS = new Set(String(process.env.TH_ADMIN_ALLOWED_IPS || "").split(",").map((ip) => ip.trim()).filter(Boolean));
 const PROJECT_REPORT_TOKEN = String(process.env.PROJECT_REPORT_TOKEN || "").trim();
+const officeEventClients = new Set();
+
+function broadcastOfficeEvent(payload) {
+  const message = `data: ${JSON.stringify(payload)}\n\n`;
+  for (const client of officeEventClients) {
+    try { client.write(message); } catch { officeEventClients.delete(client); }
+  }
+}
+
+subscribeProjectReports((payload) => broadcastOfficeEvent({ type: "project-report", ...payload }));
 
 function projectReportAuthorized(req) {
   if (!PROJECT_REPORT_TOKEN) return false;
@@ -850,6 +861,21 @@ export function createWebServer() {
       } catch (err) {
         return sendJson(400, { ok: false, error: { code: "INVALID_REPORT", message: err.message } });
       }
+    }
+
+    if (pathname === "/api/office/events/stream" && req.method === "GET") {
+      if (!getWebSession(req)) return sendJson(401, { ok: false, error: "AUTH_REQUIRED" });
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-store",
+        "Connection": "keep-alive",
+        "X-Accel-Buffering": "no",
+      });
+      res.write(`event: ready\ndata: ${JSON.stringify({ type: "ready", at: new Date().toISOString() })}\n\n`);
+      officeEventClients.add(res);
+      const heartbeat = setInterval(() => { try { res.write(`: heartbeat ${Date.now()}\n\n`); } catch {} }, 25000);
+      req.on("close", () => { clearInterval(heartbeat); officeEventClients.delete(res); });
+      return;
     }
 
     if (pathname === "/api/office/projects" && req.method === "GET") {

@@ -9,6 +9,7 @@ const REPORT_FILE = process.env.PROJECT_REPORT_FILE || path.join(os.homedir(), "
 const MAX_PROJECTS = 50;
 const MAX_EVENTS = 250;
 const MAX_TEXT = 2000;
+const reportSubscribers = new Set();
 const PROJECTS_ROOT = process.env.PROJECTS_DIR || "/home/th-agent/projects";
 const REPO_ROOT = process.env.TH_AGENT_REPO_DIR || "/home/ubuntu/dev/pi-dev-agents";
 const LOCAL_TARGETS = [
@@ -46,6 +47,8 @@ function normalizeReport(input = {}) {
     blockers: Array.isArray(input.blockers) ? input.blockers.map((item) => cleanText(String(item), 300)).filter(Boolean).slice(0, 20) : [],
     reportDate: cleanText(input.reportDate, 30) || now.slice(0, 10),
     metrics: input.metrics && typeof input.metrics === "object" && !Array.isArray(input.metrics) ? input.metrics : {},
+    automation: input.automation && typeof input.automation === "object" && !Array.isArray(input.automation) ? input.automation : undefined,
+    event: input.event && typeof input.event === "object" && !Array.isArray(input.event) ? input.event : undefined,
     lastArticle: input.lastArticle && typeof input.lastArticle === "object" ? {
       title: cleanText(input.lastArticle.title, 300),
       url: cleanText(input.lastArticle.url, 1000),
@@ -166,7 +169,16 @@ export async function saveProjectReport(input) {
   store.events.push({ id: `${Date.now()}-${report.projectId}`, projectId: report.projectId, projectName: report.projectName, status: report.status, text: report.message || report.task || `${report.projectName} updated`, type: "project", createdAt: report.updatedAt });
   store.events = store.events.slice(-MAX_EVENTS);
   await writeStore(store);
+  const event = { type: "project-report", project: report, previous, receivedAt: new Date().toISOString() };
+  for (const subscriber of reportSubscribers) {
+    try { subscriber(event); } catch {}
+  }
   return { report, previous };
+}
+
+export function subscribeProjectReports(listener) {
+  reportSubscribers.add(listener);
+  return () => reportSubscribers.delete(listener);
 }
 
 export async function getProjectReports() {
