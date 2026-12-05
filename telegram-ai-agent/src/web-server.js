@@ -4,6 +4,7 @@ import { generateWeeklyContentBrief } from "./services/weekly-content-service.js
 import { checkPlayConsoleStatus } from "./services/play-console-watcher-service.js";
 import { runDailyBackup } from "./services/daily-backup-service.js";
 import { runThBlogAutoPost } from "./services/th-blog-autopost-service.js";
+import { buildDailyProjectReport, getDailyProjectReport } from "./services/project-report-service.js";
 import http from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -877,6 +878,24 @@ export function createWebServer() {
       }
     }
 
+    if (pathname === "/api/office/project-report" && req.method === "GET") {
+      try {
+        const report = await getDailyProjectReport();
+        return sendJson(200, { ok: true, report });
+      } catch (err) {
+        return sendJson(500, { ok: false, error: err?.message || "Project report gagal" });
+      }
+    }
+
+    if (pathname === "/api/office/project-report/refresh" && req.method === "POST") {
+      try {
+        const report = await buildDailyProjectReport();
+        return sendJson(200, { ok: true, report });
+      } catch (err) {
+        return sendJson(500, { ok: false, error: err?.message || "Project report gagal" });
+      }
+    }
+
     if (pathname === "/api/office/state" && req.method === "GET") {
       try {
         const { parsed } = await readEnvFile();
@@ -949,6 +968,7 @@ export function createWebServer() {
               },
             },
             events: events.slice(-15).reverse(),
+            projectReport: await getDailyProjectReport(),
           },
         });
       } catch (err) {

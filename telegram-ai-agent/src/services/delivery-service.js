@@ -477,7 +477,6 @@ function shortRepoName(dir) {
 }
 
 export function formatDeliveryReport(result) {
-  return "";
   if (!result || result.disabled) return "";
   // Hanya tampilkan repo yang benar-benar disentuh oleh tugas ini. Repo lain
   // (termasuk repo agent/workspace yang tidak berubah) tidak boleh muncul sebagai
