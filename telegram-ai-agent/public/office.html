@@ -1218,6 +1218,14 @@
             ? o.projects.map((p) => `<div style="padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)"><strong>${p.projectName}</strong><br><span style="color:${p.status === "failed" || p.status === "blocked" ? "#f87171" : "#34d399"}">${p.status.toUpperCase()}</span> · ${p.task || p.message || "No task"}<br><small>${new Date(p.updatedAt).toLocaleString()}</small></div>`).join("")
             : "Belum ada project report.";
         }
+        const dailyActivity = o.dailyActivity || o.dailyReport?.activity || [];
+        const activityByProject = {};
+        for (const item of dailyActivity) (activityByProject[item.projectId] ||= []).push(item);
+        const projectActivity = document.getElementById('projectActivity');
+        if (projectActivity) {
+          const items = dailyActivity.slice(0, 30);
+          projectActivity.innerHTML = items.length ? items.map((item) => `<div style="padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)"><strong>${escapeHtml(item.projectName || item.projectId)}</strong> · <span style="color:${item.status === 'failed' ? '#f87171' : item.status === 'success' ? '#34d399' : '#facc15'}">${escapeHtml(item.status)}</span><br>${escapeHtml(item.title || item.summary)}<br><small>${escapeHtml(item.summary || '')} · ${new Date(item.occurredAt).toLocaleString()}</small>${item.url ? `<br><a href="${escapeHtml(item.url)}" target="_blank" style="color:#67e8f9">Buka detail</a>` : ''}</div>`).join('') : 'Belum ada aktivitas project hari ini.';
+        }
         const dailyReport = document.getElementById("dailyReport");
         if (dailyReport && o.dailyReport) {
           const d = o.dailyReport;
@@ -1267,6 +1275,12 @@
       };
     }
     connectOfficeEventStream();
+
+    const activityPanel = document.createElement('div');
+    activityPanel.id = 'projectActivity';
+    activityPanel.style.cssText = 'position:fixed;right:18px;bottom:18px;width:min(460px,calc(100vw - 36px));max-height:38vh;overflow:auto;padding:12px;border:1px solid rgba(250,204,21,.35);border-radius:14px;background:rgba(2,6,23,.92);backdrop-filter:blur(12px);z-index:30;color:#e2e8f0;font:11px/1.45 system-ui,sans-serif;box-shadow:0 12px 35px rgba(0,0,0,.35);';
+    activityPanel.innerHTML = '<strong style="display:block;margin-bottom:6px;color:#facc15">AKTIVITAS PROJECT HARI INI</strong>Memuat aktivitas...';
+    document.body.appendChild(activityPanel);
 
     const reportPanel = document.createElement('div');
     reportPanel.id = 'projectReportPanel';

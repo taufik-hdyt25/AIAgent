@@ -154,6 +154,7 @@ import {
   getProjectReports,
   getProjectReport,
   getProjectReportEvents,
+  getProjectActivity,
   subscribeProjectReports,
 } from "./services/project-report-service.js";
 
@@ -878,6 +879,12 @@ export function createWebServer() {
       return;
     }
 
+    if (pathname === "/api/office/projects/activity" && req.method === "GET") {
+      try {
+        return sendJson(200, { ok: true, data: await getProjectActivity(url.searchParams.get("projectId") || "", url.searchParams.get("date") || "") });
+      } catch (err) { return sendJson(500, { ok: false, error: err.message }); }
+    }
+
     if (pathname === "/api/office/projects" && req.method === "GET") {
       try { return sendJson(200, { ok: true, data: await getProjectReports() }); }
       catch (err) { return sendJson(500, { ok: false, error: err.message }); }
@@ -1015,6 +1022,7 @@ export function createWebServer() {
         const projectReports = await getProjectReports();
         const projectEvents = await getProjectReportEvents(10);
         const dailyReport = await getDailyProjectReport();
+        const dailyActivity = await getProjectActivity("", new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date()));
         for (const event of projectEvents) {
           events.push({ key: `project:${event.id}`, type: "project", role: event.projectId === "th-blog" ? "writer" : "coder", text: `${event.projectName}: ${event.text}` });
         }
@@ -1024,6 +1032,7 @@ export function createWebServer() {
           office: {
             projects: projectReports,
             dailyReport,
+            dailyActivity,
             autoSpecialist: String(parsed.PI_AUTO_SPECIALIST ?? process.env.PI_AUTO_SPECIALIST ?? "true") !== "false",
             uptimeSec: Math.round(process.uptime()),
             ramUsedPct: usedPct,

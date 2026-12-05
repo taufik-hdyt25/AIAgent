@@ -8,6 +8,7 @@ const execFileAsync = promisify(execFile);
 const REPORT_FILE = process.env.PROJECT_REPORT_FILE || path.join(os.homedir(), ".th-agent", "data", "project-reports.json");
 const MAX_PROJECTS = 50;
 const MAX_EVENTS = 250;
+const MAX_ACTIVITY = 1000;
 const MAX_TEXT = 2000;
 const reportSubscribers = new Set();
 const PROJECTS_ROOT = process.env.PROJECTS_DIR || "/home/th-agent/projects";
@@ -49,6 +50,25 @@ function normalizeReport(input = {}) {
     metrics: input.metrics && typeof input.metrics === "object" && !Array.isArray(input.metrics) ? input.metrics : {},
     automation: input.automation && typeof input.automation === "object" && !Array.isArray(input.automation) ? input.automation : undefined,
     event: input.event && typeof input.event === "object" && !Array.isArray(input.event) ? input.event : undefined,
+    activity: Array.isArray(input.activity) ? input.activity.slice(0, 20).map((item) => ({
+      id: cleanText(item?.id, 120) || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      type: cleanText(item?.type, 80) || "project_activity",
+      status: cleanText(item?.status, 40) || "info",
+      title: cleanText(item?.title, 300),
+      summary: cleanText(item?.summary || item?.message, 1000),
+      url: cleanText(item?.url, 1000),
+      occurredAt: cleanText(item?.occurredAt, 50) || now,
+      metadata: item?.metadata && typeof item.metadata === "object" && !Array.isArray(item.metadata) ? item.metadata : {},
+    })) : input.activity && typeof input.activity === "object" ? [{
+      id: cleanText(input.activity.id, 120) || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      type: cleanText(input.activity.type, 80) || "project_activity",
+      status: cleanText(input.activity.status, 40) || "info",
+      title: cleanText(input.activity.title, 300),
+      summary: cleanText(input.activity.summary || input.activity.message, 1000),
+      url: cleanText(input.activity.url, 1000),
+      occurredAt: cleanText(input.activity.occurredAt, 50) || now,
+      metadata: input.activity.metadata && typeof input.activity.metadata === "object" && !Array.isArray(input.activity.metadata) ? input.activity.metadata : {},
+    }] : [],
     lastArticle: input.lastArticle && typeof input.lastArticle === "object" ? {
       title: cleanText(input.lastArticle.title, 300),
       url: cleanText(input.lastArticle.url, 1000),
@@ -167,9 +187,19 @@ export async function saveProjectReport(input) {
   const previous = store.projects[report.projectId];
   store.projects[report.projectId] = report;
   store.events.push({ id: `${Date.now()}-${report.projectId}`, projectId: report.projectId, projectName: report.projectName, status: report.status, text: report.message || report.task || `${report.projectName} updated`, type: "project", createdAt: report.updatedAt });
+  store.activity ||= [];
+  const knownActivityIds = new Set(store.activity.map((item) => `${item.projectId}:${item.id}`));
+  for (const activity of report.activity || []) {
+    const activityKey = `${report.projectId}:${activity.id}`;
+    if (knownActivityIds.has(activityKey)) continue;
+    knownActivityIds.add(activityKey);
+    store.activity.push({ ...activity, projectId: report.projectId, projectName: report.projectName });
+    store.events.push({ id: `activity-${activityKey}`, projectId: report.projectId, projectName: report.projectName, status: activity.status, text: activity.summary || activity.title, type: "project-activity", createdAt: activity.occurredAt });
+  }
   store.events = store.events.slice(-MAX_EVENTS);
+  store.activity = store.activity.slice(-MAX_ACTIVITY);
   await writeStore(store);
-  const event = { type: "project-report", project: report, previous, receivedAt: new Date().toISOString() };
+  const event = { type: "project-report", project: report, activities: report.activity || [], previous, receivedAt: new Date().toISOString() };
   for (const subscriber of reportSubscribers) {
     try { subscriber(event); } catch {}
   }
@@ -193,6 +223,14 @@ export async function getProjectReport(projectId) {
 export async function getProjectReportEvents(limit = 20) {
   const store = await refreshLocalReports(await readStore());
   return (Array.isArray(store.events) ? store.events : []).slice(-Math.max(1, Math.min(Number(limit) || 20, 100))).reverse();
+}
+
+export async function getProjectActivity(projectId = "", date = "") {
+  const store = await refreshLocalReports(await readStore());
+  const targetDate = String(date || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date()));
+  return (Array.isArray(store.activity) ? store.activity : [])
+    .filter((item) => (!projectId || item.projectId === projectId) && String(item.occurredAt || "").slice(0, 10) === targetDate)
+    .sort((a, b) => String(b.occurredAt).localeCompare(String(a.occurredAt)));
 }
 
 let reportTimer = null;
@@ -235,5 +273,6 @@ export async function getDailyProjectReport(date = new Date().toISOString().slic
     publishFailed: Number(metrics.publishFailed || 0),
     blockers: blog?.blockers || [],
     updatedAt: blog?.updatedAt || null,
+    activity: await getProjectActivity("th-blog", date),
   };
 }
