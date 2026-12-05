@@ -182,7 +182,6 @@
     <div class="card">
       <div class="card-header"><h3>Ringkasan Operasional</h3><span class="card-subtitle" id="summaryUpdated">live</span></div>
       <div class="summary-grid">
-        <div class="summary-stat"><strong id="summaryOnline">—</strong><span>Project online</span></div>
         <div class="summary-stat"><strong id="summaryActivity">—</strong><span>Aktivitas hari ini</span></div>
         <div class="summary-stat"><strong id="summaryMemory">—</strong><span>RAM host</span></div>
       </div>
@@ -198,14 +197,6 @@
       <div class="feed" id="activityFeed">
         <div class="feed-item">Memuat aktivitas kantor...</div>
       </div>
-    </div>
-    <div class="card">
-      <div class="card-header"><h3>Project Terhubung</h3><span class="card-subtitle">health</span></div>
-      <div id="projectFeed" style="font-size:11px;line-height:1.45;color:#cbd5e1;">Memuat project...</div>
-    </div>
-    <div class="card">
-      <div class="card-header"><h3>TH Blog — Report Harian</h3><span class="card-subtitle">daily</span></div>
-      <div id="dailyReport" style="font-size:11px;line-height:1.45;color:#cbd5e1;">Memuat laporan...</div>
     </div>
   </div>
 
@@ -1224,10 +1215,8 @@
         const o = data.office;
         document.getElementById("chipVps").textContent = `RAM: ${o.ramUsedPct}% | Load: ${o.loadAvg}`;
         document.getElementById("chipRouter").textContent = o.autoSpecialist ? "Auto-Router: ON" : "Auto-Router: OFF";
-        const projectCount = Array.isArray(o.projects) ? o.projects : [];
-        const activityCount = Array.isArray(o.dailyActivity) ? o.dailyActivity.length : 0;
-        document.getElementById('summaryOnline').textContent = `${projectCount.filter((p) => ['online', 'idle'].includes(String(p.status).toLowerCase())).length}/${projectCount.length}`;
-        document.getElementById('summaryActivity').textContent = activityCount;
+        const dailyActivity = Array.isArray(o.dailyActivity) ? o.dailyActivity : [];
+        document.getElementById('summaryActivity').textContent = dailyActivity.length;
         document.getElementById('summaryMemory').textContent = `${o.ramUsedPct ?? '—'}%`;
         document.getElementById('summaryUpdated').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -1248,25 +1237,11 @@
         }
 
         activityBoard.draw(o.events || [], o);
-        renderProjectReport(o.projectReport);
-        const projectFeed = document.getElementById("projectFeed");
-        if (projectFeed) {
-          projectFeed.innerHTML = (o.projects || []).length
-            ? o.projects.map((p) => { const bad = ['failed', 'blocked', 'down'].includes(String(p.status).toLowerCase()); const color = bad ? '#f87171' : '#34d399'; return `<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08)"><span class="dot" style="background:${color};box-shadow:0 0 8px ${color}"></span><div style="flex:1;min-width:0"><strong>${escapeHtml(p.projectName)}</strong><small style="display:block;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(p.task || p.message || 'No task')}</small></div><b style="color:${color};font-size:10px">${escapeHtml(String(p.status || 'unknown').toUpperCase())}</b></div>`; }).join("")
-            : "Belum ada project report.";
-        }
-        const dailyActivity = o.dailyActivity || o.dailyReport?.activity || [];
-        const activityByProject = {};
-        for (const item of dailyActivity) (activityByProject[item.projectId] ||= []).push(item);
+        const dailyActivity = Array.isArray(o.dailyActivity) ? o.dailyActivity : [];
         const projectActivity = document.getElementById('projectActivity');
         if (projectActivity) {
           const items = dailyActivity.slice(0, 30);
           projectActivity.querySelector('.timeline-list').innerHTML = items.length ? items.slice(0, 12).map((item) => `<div class="timeline-item ${escapeHtml(item.status)}"><strong>${escapeHtml(item.projectName || item.projectId)}</strong> · <span>${escapeHtml(item.status)}</span><br>${escapeHtml(item.title || item.summary)}<br><small style="color:#94a3b8">${new Date(item.occurredAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</small></div>`).join('') : 'Belum ada aktivitas project hari ini.';
-        }
-        const dailyReport = document.getElementById("dailyReport");
-        if (dailyReport && o.dailyReport) {
-          const d = o.dailyReport;
-          dailyReport.innerHTML = `<strong>${d.date}</strong><br>${d.summary}<br><span style="color:#facc15">Dibuat: ${d.articlesCreated} · Publish: ${d.articlesPublished} · Gagal: ${d.publishFailed}</span>${d.blockers?.length ? `<br><span style="color:#f87171">Blocker: ${d.blockers.join(", ")}</span>` : ""}`;
         }
         const feed = document.getElementById("activityFeed");
         if (Array.isArray(o.events) && o.events.length) {
@@ -1284,19 +1259,6 @@
           }
         }
       } catch {}
-    }
-    function renderProjectReport(report) {
-      if (!report?.projects) return;
-      const rows = report.projects.map((p) => {
-        const online = String(p.service || '').startsWith('HTTP');
-        const state = online ? 'ONLINE' : 'DOWN';
-        const color = online ? '#34d399' : '#f87171';
-        const automation = p.automation;
-        const automationText = automation ? `<small style="display:block;color:#facc15;font-family:monospace;">AUTO-POST ${automation.enabled ? 'ACTIVE' : 'OFF'} · ${(automation.scheduleTimes || []).join(' · ')} WIB · queue ${automation.queue?.pending ?? 0} · next ${automation.nextRunAt ? new Date(automation.nextRunAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}</small>` : '';
-        return `<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid rgba(148,163,184,.18);border-radius:10px;background:rgba(15,23,42,.72);"><span style="width:9px;height:9px;border-radius:50%;background:${color};box-shadow:0 0 10px ${color};"></span><div style="flex:1"><strong>${escapeHtml(p.label)}</strong><small style="display:block;color:#94a3b8;font-family:monospace;">${escapeHtml(p.branch)} · ${escapeHtml(p.sha)} · ${p.dirty ? `${p.changedFiles} perubahan lokal` : 'clean'}</small>${automationText}</div><b style="color:${color};font-size:11px;">${state}</b></div>`;
-      }).join('');
-      const panel = document.getElementById('projectReportPanel');
-      if (panel) panel.querySelector('.report-list').innerHTML = `<div style="font-size:10px;color:#94a3b8;margin-bottom:8px;">${escapeHtml(report.date || '-')} · ${report.summary?.online || 0}/${report.summary?.total || 0} online</div>${rows}`;
     }
     function escapeHtml(value) { return String(value ?? '').replace(/[&<>\"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c])); }
     pollOfficeState();
@@ -1318,12 +1280,6 @@
     activityPanel.className = 'card timeline-panel';
     activityPanel.innerHTML = '<div class="card-header"><h3>Aktivitas Project Hari Ini</h3><span class="card-subtitle">timeline</span></div><div class="timeline-list">Memuat aktivitas...</div>';
     document.querySelector('.side-panel').appendChild(activityPanel);
-
-    const reportPanel = document.createElement('div');
-    reportPanel.id = 'projectReportPanel';
-    reportPanel.className = 'card report-panel';
-    reportPanel.innerHTML = '<div class="card-header"><h3>Repository Report</h3><span class="card-subtitle">health</span></div><div class="report-list">Memuat report...</div>';
-    document.querySelector('.side-panel').appendChild(reportPanel);
 
     const cmdForm = document.getElementById("cmdForm");
     const cmdInput = document.getElementById("cmdInput");

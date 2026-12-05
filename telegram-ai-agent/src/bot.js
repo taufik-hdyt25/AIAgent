@@ -22,7 +22,6 @@ import { initWeeklyContentPlanner } from "./services/weekly-content-service.js";
 import { initPlayConsoleWatcher } from "./services/play-console-watcher-service.js";
 import { initDailyBackup } from "./services/daily-backup-service.js";
 import { initThBlogAutoPost } from "./services/th-blog-autopost-service.js";
-import { initDailyProjectReport } from "./services/project-report-service.js";
 import {
   getActiveTasks,
   clearActiveTask,
@@ -366,7 +365,6 @@ if (
               initPlayConsoleWatcher(bot);
               initDailyBackup(bot);
               initThBlogAutoPost(bot);
-              initDailyProjectReport();
               initAutoUpdateWatcher(bot);
             }
           },

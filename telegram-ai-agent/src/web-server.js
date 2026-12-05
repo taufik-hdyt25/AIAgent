@@ -4,7 +4,7 @@ import { generateWeeklyContentBrief } from "./services/weekly-content-service.js
 import { checkPlayConsoleStatus } from "./services/play-console-watcher-service.js";
 import { runDailyBackup } from "./services/daily-backup-service.js";
 import { runThBlogAutoPost } from "./services/th-blog-autopost-service.js";
-import { buildDailyProjectReport, getDailyProjectReport } from "./services/project-report-service.js";
+import { getProjectActivity, saveProjectReport, subscribeProjectReports } from "./services/project-report-service.js";
 import http from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -149,14 +149,6 @@ import { applyAutoUpdate, checkForUpdates, getCurrentCommit } from "./services/u
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { runProcess } from "./services/cli-runner.js";
 import { createPiEventParser } from "./services/pi-event-parser.js";
-import {
-  saveProjectReport,
-  getProjectReports,
-  getProjectReport,
-  getProjectReportEvents,
-  getProjectActivity,
-  subscribeProjectReports,
-} from "./services/project-report-service.js";
 
 // MIME Types untuk file statis
 const MIME_TYPES = {
@@ -885,28 +877,6 @@ export function createWebServer() {
       } catch (err) { return sendJson(500, { ok: false, error: err.message }); }
     }
 
-    if (pathname === "/api/office/projects" && req.method === "GET") {
-      try { return sendJson(200, { ok: true, data: await getProjectReports() }); }
-      catch (err) { return sendJson(500, { ok: false, error: err.message }); }
-    }
-
-    if (pathname.startsWith("/api/office/projects/") && req.method === "GET") {
-      const projectId = decodeURIComponent(pathname.slice("/api/office/projects/".length));
-      try {
-        const report = await getProjectReport(projectId);
-        return report ? sendJson(200, { ok: true, data: report }) : sendJson(404, { ok: false, error: "Project report not found" });
-      } catch (err) { return sendJson(500, { ok: false, error: err.message }); }
-    }
-
-    if (pathname === "/api/office/daily-report" && req.method === "GET") {
-      try { return sendJson(200, { ok: true, data: await getDailyProjectReport(url.searchParams.get("date") || undefined) }); }
-      catch (err) { return sendJson(500, { ok: false, error: err.message }); }
-    }
-
-    if (pathname === "/api/office/project-events" && req.method === "GET") {
-      try { return sendJson(200, { ok: true, data: await getProjectReportEvents(url.searchParams.get("limit") || 20) }); }
-      catch (err) { return sendJson(500, { ok: false, error: err.message }); }
-    }
 
     if (pathname === "/api/office/play-console-check" && req.method === "POST") {
       try {
@@ -959,24 +929,6 @@ export function createWebServer() {
       }
     }
 
-    if (pathname === "/api/office/project-report" && req.method === "GET") {
-      try {
-        const report = await getDailyProjectReport();
-        return sendJson(200, { ok: true, report });
-      } catch (err) {
-        return sendJson(500, { ok: false, error: err?.message || "Project report gagal" });
-      }
-    }
-
-    if (pathname === "/api/office/project-report/refresh" && req.method === "POST") {
-      try {
-        const report = await buildDailyProjectReport();
-        return sendJson(200, { ok: true, report });
-      } catch (err) {
-        return sendJson(500, { ok: false, error: err?.message || "Project report gagal" });
-      }
-    }
-
     if (pathname === "/api/office/state" && req.method === "GET") {
       try {
         const { parsed } = await readEnvFile();
@@ -1019,19 +971,11 @@ export function createWebServer() {
         const freeMem = os.freemem();
         const usedPct = Math.round(((totalMem - freeMem) / totalMem) * 100);
 
-        const projectReports = await getProjectReports();
-        const projectEvents = await getProjectReportEvents(10);
-        const dailyReport = await getDailyProjectReport();
         const dailyActivity = await getProjectActivity("", new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date()));
-        for (const event of projectEvents) {
-          events.push({ key: `project:${event.id}`, type: "project", role: event.projectId === "th-blog" ? "writer" : "coder", text: `${event.projectName}: ${event.text}` });
-        }
 
         return sendJson(200, {
           ok: true,
           office: {
-            projects: projectReports,
-            dailyReport,
             dailyActivity,
             autoSpecialist: String(parsed.PI_AUTO_SPECIALIST ?? process.env.PI_AUTO_SPECIALIST ?? "true") !== "false",
             uptimeSec: Math.round(process.uptime()),
@@ -1060,7 +1004,6 @@ export function createWebServer() {
               },
             },
 events: events.slice(-25).reverse(),
-            projectReport: await buildDailyProjectReport(),
           },
         });
       } catch (err) {
