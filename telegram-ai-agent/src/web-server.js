@@ -1,3 +1,4 @@
+import { shortChatError, getPiChatText } from "./services/chat-error.js";
 import { resolveSpecialist } from "./services/specialist-router.js";
 import { runReleasePromoPipeline } from "./services/release-promo-service.js";
 import { generateWeeklyContentBrief } from "./services/weekly-content-service.js";
@@ -752,8 +753,7 @@ export function createWebServer() {
             const args = ["--mode", "json", "--print", universalAiPrompt(payload), "--approve", ...(payload.sessionId ? ["--session-id", payload.sessionId] : []), ...modelArgs];
             const result = await runProcess({ command: process.env.PI_BIN || universalSettings.PI_BIN || "pi", args, cwd: os.homedir(), timeoutMs, maxTimeoutMs: timeoutMs, maxOutput: 64_000, signal: controller.signal, env: { ...process.env, CI: "true", NONINTERACTIVE: "1" }, onStdout: (chunk) => parser.push(chunk) });
             if (result.timedOut || result.cancelled) throw new Error("Generation timed out");
-            if (result.error || result.code !== 0) throw new Error("Active model failed");
-            const resultData = normalizeUniversalAiResult(mode, parser.getText() || result.stdout);
+            const resultData = normalizeUniversalAiResult(mode, getPiChatText(result, parser));
             console.info(`[universal-ai] app=${String(payload.app || "-").slice(0, 80)} durationMs=${Date.now() - startedAt} status=ok id=${taskId}`);
             return sendJson(200, {
               ok: true,
@@ -768,8 +768,8 @@ export function createWebServer() {
           } catch (err) {
             if (err?.code === "INVALID_INPUT") return sendJson(400, { ok: false, requestId: taskId, error: { code: "INVALID_INPUT", message: err.message } });
             const timedOut = controller.signal.aborted || /timed out/i.test(err.message || "");
-            console.error(`[universal-ai] durationMs=${Date.now() - startedAt} status=error code=${timedOut ? "TIMEOUT" : "GENERATION_FAILED"} id=${taskId}`);
-            return sendJson(timedOut ? 504 : 502, { ok: false, requestId: taskId, error: { code: timedOut ? "TIMEOUT" : "GENERATION_FAILED", message: timedOut ? "Generation timed out" : "The active model could not complete this request" } });
+            console.error(`[universal-ai] durationMs=${Date.now() - startedAt} status=error code=${timedOut ? "TIMEOUT" : "GENERATION_FAILED"} id=${taskId}`, err);
+            return sendJson(timedOut ? 504 : 502, { ok: false, requestId: taskId, error: { code: timedOut ? "TIMEOUT" : "GENERATION_FAILED", message: shortChatError(timedOut ? "timeout" : err) } });
           } finally {
             clearTimeout(timeout);
           }
