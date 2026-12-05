@@ -1265,7 +1265,6 @@
         }
 
         activityBoard.draw(o.events || [], o);
-        const dailyActivity = Array.isArray(o.dailyActivity) ? o.dailyActivity : [];
         const projectActivity = document.getElementById('projectActivity');
         if (projectActivity) {
           const items = dailyActivity.slice(0, 30);
