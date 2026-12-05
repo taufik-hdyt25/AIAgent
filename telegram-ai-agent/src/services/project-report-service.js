@@ -1,23 +1,79 @@
-import os from "node:os";
+import fs from "node:fs/promises";
 import path from "node:path";
+import os from "node:os";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { PROJECTS_DIR, DATA_DIR } from "../config/env.js";
 
 const execFileAsync = promisify(execFile);
-const TIMEZONE = "Asia/Jakarta";
-const REPORT_FILE = path.join(DATA_DIR, "daily-project-report.json");
-const TARGETS = [
-  { name: "shopee-caption-ai", label: "Shopee Caption AI", port: 3012, healthPath: "/" },
-  { name: "th-blog", label: "TH Blog", port: 3000, healthPath: "/" },
+const REPORT_FILE = process.env.PROJECT_REPORT_FILE || path.join(os.homedir(), ".th-agent", "data", "project-reports.json");
+const MAX_PROJECTS = 50;
+const MAX_EVENTS = 250;
+const MAX_TEXT = 2000;
+const PROJECTS_ROOT = process.env.PROJECTS_DIR || "/home/th-agent/projects";
+const REPO_ROOT = process.env.TH_AGENT_REPO_DIR || "/home/ubuntu/dev/pi-dev-agents";
+const LOCAL_TARGETS = [
+  { projectId: "shopee-ai-caption", projectName: "Shopee AI Caption", dir: path.join(PROJECTS_ROOT, "shopee-caption-ai"), port: 3012 },
+  { projectId: "th-blog", projectName: "TH Blog", dir: path.join(PROJECTS_ROOT, "th-blog"), port: 3000 },
+  { projectId: "pi-dev-agents", projectName: "Pi Dev Agents", dir: REPO_ROOT },
 ];
-let reportTimer = null;
-let lastReport = null;
 
-async function git(project, args) {
+function cleanText(value, max = MAX_TEXT) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function normalizeStatus(value) {
+  const status = cleanText(value, 40).toLowerCase();
+  return ["idle", "working", "active", "blocked", "failed", "success", "online", "offline"].includes(status) ? status : "active";
+}
+
+function normalizeReport(input = {}) {
+  const projectId = cleanText(input.projectId, 100).toLowerCase().replace(/[^a-z0-9._-]/g, "-");
+  if (!projectId) throw new Error("projectId wajib diisi");
+  const now = new Date().toISOString();
+  return {
+    projectId,
+    projectName: cleanText(input.projectName, 160) || projectId,
+    status: normalizeStatus(input.status),
+    task: cleanText(input.task),
+    agent: cleanText(input.agent, 80),
+    branch: cleanText(input.branch, 160),
+    commit: cleanText(input.commit, 160),
+    build: cleanText(input.build, 40),
+    test: cleanText(input.test, 40),
+    deploy: cleanText(input.deploy, 40),
+    message: cleanText(input.message),
+    summary: cleanText(input.summary, 4000),
+    blockers: Array.isArray(input.blockers) ? input.blockers.map((item) => cleanText(String(item), 300)).filter(Boolean).slice(0, 20) : [],
+    reportDate: cleanText(input.reportDate, 30) || now.slice(0, 10),
+    metrics: input.metrics && typeof input.metrics === "object" && !Array.isArray(input.metrics) ? input.metrics : {},
+    lastArticle: input.lastArticle && typeof input.lastArticle === "object" ? {
+      title: cleanText(input.lastArticle.title, 300),
+      url: cleanText(input.lastArticle.url, 1000),
+    } : undefined,
+    updatedAt: now,
+    source: cleanText(input.source, 100) || "project-api",
+  };
+}
+
+async function readStore() {
   try {
-    const { stdout } = await execFileAsync("git", ["-C", path.join(PROJECTS_DIR, project), ...args], {
+    const parsed = JSON.parse(await fs.readFile(REPORT_FILE, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : { projects: {}, events: [] };
+  } catch {
+    return { projects: {}, events: [] };
+  }
+}
+
+async function writeStore(store) {
+  await fs.mkdir(path.dirname(REPORT_FILE), { recursive: true });
+  const temp = `${REPORT_FILE}.${process.pid}.tmp`;
+  await fs.writeFile(temp, JSON.stringify(store, null, 2), { mode: 0o600 });
+  await fs.rename(temp, REPORT_FILE);
+}
+
+async function git(dir, args) {
+  try {
+    const { stdout } = await execFileAsync("git", ["-C", dir, ...args], {
       timeout: 12_000,
       maxBuffer: 512 * 1024,
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
@@ -28,88 +84,144 @@ async function git(project, args) {
   }
 }
 
-function nowDate() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+async function inspectLocalTarget(target) {
+  const [branch, commit, porcelain, commits] = await Promise.all([
+    git(target.dir, ["branch", "--show-current"]),
+    git(target.dir, ["rev-parse", "--short", "HEAD"]),
+    git(target.dir, ["status", "--porcelain"]),
+    git(target.dir, ["log", "-3", "--pretty=format:%h|%s|%ad", "--date=short"]),
+  ]);
+  const exists = await fs.stat(target.dir).then(() => true).catch(() => false);
+  let service = "N/A";
+  if (target.port) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${target.port}/`, { signal: AbortSignal.timeout(2500) });
+      service = `HTTP ${response.status}`;
+    } catch {
+      service = "DOWN";
+    }
+  }
+  const dirty = Boolean(porcelain);
+  const blockers = [];
+  if (!exists) blockers.push("Project directory tidak ditemukan");
+  if (dirty) blockers.push(`${porcelain.split("\n").filter(Boolean).length} perubahan lokal belum di-commit`);
+  const status = !exists || service === "DOWN" ? "blocked" : dirty ? "working" : "online";
+  const commitList = commits ? commits.split("\n").map((line) => {
+    const [sha, subject, date] = line.split("|");
+    return { commit: sha, subject, date };
+  }) : [];
+  const message = service === "N/A"
+    ? `${target.projectName}: repository terpantau${dirty ? ", ada perubahan lokal" : ""}.`
+    : `${target.projectName}: ${service}${dirty ? ", ada perubahan lokal" : ", clean"}.`;
+  return normalizeReport({
+    projectId: target.projectId,
+    projectName: target.projectName,
+    status,
+    agent: target.projectId === "th-blog" ? "writer" : "coder",
+    task: dirty ? "Meninjau perubahan terbaru" : "Monitoring project dan service",
+    branch: branch || "-",
+    commit: commit || "-",
+    build: service === "N/A" ? "not-applicable" : service.startsWith("HTTP") ? "online" : "unknown",
+    test: "not-run",
+    deploy: service.startsWith("HTTP") ? "live" : service === "N/A" ? "not-applicable" : "down",
+    message,
+    summary: message,
+    blockers,
+    metrics: { changedFiles: porcelain ? porcelain.split("\n").filter(Boolean).length : 0, port: target.port || null },
+    source: "local-inspector",
+  });
 }
 
-async function inspectTarget(target) {
-  const projectDir = path.join(PROJECTS_DIR, target.name);
-  const [branch, sha, status, commits] = await Promise.all([
-    git(target.name, ["branch", "--show-current"]),
-    git(target.name, ["rev-parse", "--short", "HEAD"]),
-    git(target.name, ["status", "--porcelain"]),
-    git(target.name, ["log", "-5", "--pretty=format:%h|%s|%ad", "--date=short"]),
-  ]);
-  let response = "DOWN";
-  try {
-    const res = await fetch(`http://127.0.0.1:${target.port}${target.healthPath}`, { signal: AbortSignal.timeout(2500) });
-    response = res.ok ? `HTTP ${res.status}` : `HTTP ${res.status}`;
-  } catch {}
+async function refreshLocalReports(store) {
+  store.projects ||= {};
+  store.events ||= [];
+  const snapshots = await Promise.all(LOCAL_TARGETS.map(inspectLocalTarget));
+  for (const report of snapshots) {
+    const previous = store.projects[report.projectId];
+    store.projects[report.projectId] = report;
+    if (!previous || previous.commit !== report.commit || previous.status !== report.status || previous.message !== report.message) {
+      store.events.push({
+        id: `${Date.now()}-${report.projectId}`,
+        projectId: report.projectId,
+        projectName: report.projectName,
+        status: report.status,
+        text: report.message,
+        type: "project",
+        createdAt: report.updatedAt,
+      });
+    }
+  }
+  store.events = store.events.slice(-MAX_EVENTS);
+  await writeStore(store);
+  return store;
+}
 
-  return {
-    name: target.name,
-    label: target.label,
-    exists: await readFile(path.join(projectDir, "package.json"), "utf8").then(() => true).catch(() => false),
-    branch: branch || "-",
-    sha: sha || "-",
-    dirty: Boolean(status),
-    changedFiles: status ? status.split("\n").filter(Boolean).length : 0,
-    service: response,
-    port: target.port,
-    commits: commits ? commits.split("\n").map((line) => {
-      const [commit, subject, date] = line.split("|");
-      return { commit, subject, date };
-    }) : [],
-  };
+export async function saveProjectReport(input) {
+  const report = normalizeReport(input);
+  const store = await readStore();
+  store.projects ||= {};
+  store.events ||= [];
+  const previous = store.projects[report.projectId];
+  store.projects[report.projectId] = report;
+  store.events.push({ id: `${Date.now()}-${report.projectId}`, projectId: report.projectId, projectName: report.projectName, status: report.status, text: report.message || report.task || `${report.projectName} updated`, type: "project", createdAt: report.updatedAt });
+  store.events = store.events.slice(-MAX_EVENTS);
+  await writeStore(store);
+  return { report, previous };
+}
+
+export async function getProjectReports() {
+  const store = await refreshLocalReports(await readStore());
+  return Object.values(store.projects || {}).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+}
+
+export async function getProjectReport(projectId) {
+  return (await getProjectReports()).find((item) => item.projectId === projectId) || null;
+}
+
+export async function getProjectReportEvents(limit = 20) {
+  const store = await refreshLocalReports(await readStore());
+  return (Array.isArray(store.events) ? store.events : []).slice(-Math.max(1, Math.min(Number(limit) || 20, 100))).reverse();
+}
+
+let reportTimer = null;
+
+export function initDailyProjectReport() {
+  if (reportTimer) clearInterval(reportTimer);
+  refreshLocalReports(readStore()).catch(() => {});
+  reportTimer = setInterval(() => {
+    refreshLocalReports(readStore()).catch((error) => console.warn(`[ProjectReport] refresh gagal: ${error.message}`));
+  }, 15 * 60 * 1000);
+  reportTimer.unref?.();
 }
 
 export async function buildDailyProjectReport() {
-  const projects = await Promise.all(TARGETS.map(inspectTarget));
-  const report = {
-    generatedAt: new Date().toISOString(),
-    date: nowDate(),
-    hostname: os.hostname(),
-    projects,
-    summary: {
-      total: projects.length,
-      online: projects.filter((p) => p.service.startsWith("HTTP")).length,
-      dirty: projects.filter((p) => p.dirty).length,
-      missing: projects.filter((p) => !p.exists).length,
-    },
+  const reports = await getProjectReports();
+  const projects = reports.filter((item) => item.projectId !== "pi-dev-agents").map((item) => ({
+    name: item.projectId === "shopee-ai-caption" ? "shopee-caption-ai" : item.projectId,
+    label: item.projectName,
+    exists: !item.blockers?.includes("Project directory tidak ditemukan"),
+    branch: item.branch,
+    sha: item.commit,
+    dirty: Number(item.metrics?.changedFiles || 0) > 0,
+    changedFiles: Number(item.metrics?.changedFiles || 0),
+    service: item.deploy === "live" ? `HTTP ${item.metrics?.port ? 200 : 200}` : "DOWN",
+    port: item.metrics?.port,
+  }));
+  return { generatedAt: new Date().toISOString(), date: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date()), hostname: os.hostname(), projects, summary: { total: projects.length, online: projects.filter((p) => p.service.startsWith("HTTP")).length, dirty: projects.filter((p) => p.dirty).length, missing: projects.filter((p) => !p.exists).length } };
+}
+
+export async function getDailyProjectReport(date = new Date().toISOString().slice(0, 10)) {
+  const projects = await getProjectReports();
+  const blog = projects.find((item) => item.projectId === "th-blog");
+  const metrics = blog?.metrics || {};
+  return {
+    date,
+    project: blog || null,
+    summary: blog?.summary || "Belum ada laporan TH Blog hari ini.",
+    articlesCreated: Number(metrics.articlesCreated || 0),
+    articlesPublished: Number(metrics.articlesPublished || 0),
+    publishFailed: Number(metrics.publishFailed || 0),
+    blockers: blog?.blockers || [],
+    updatedAt: blog?.updatedAt || null,
   };
-  lastReport = report;
-  await mkdir(DATA_DIR, { recursive: true });
-  await writeFile(REPORT_FILE, JSON.stringify(report, null, 2), { mode: 0o600 });
-  console.log(`[ProjectReport] ${report.date} Shopee Caption AI=${projects[0].service} TH Blog=${projects[1].service}`);
-  return report;
-}
-
-export async function getDailyProjectReport() {
-  if (lastReport) return lastReport;
-  try {
-    lastReport = JSON.parse(await readFile(REPORT_FILE, "utf8"));
-    return lastReport;
-  } catch {
-    return buildDailyProjectReport();
-  }
-}
-
-function msUntilNextReport() {
-  const now = new Date();
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: TIMEZONE, hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(now).map((p) => [p.type, Number(p.value)]));
-  let seconds = 18 * 3600 - ((parts.hour % 24) * 3600 + parts.minute * 60 + parts.second);
-  if (seconds <= 60) seconds += 24 * 3600;
-  return seconds * 1000;
-}
-
-export function initDailyProjectReport() {
-  if (reportTimer) clearTimeout(reportTimer);
-  buildDailyProjectReport().catch((err) => console.warn(`[ProjectReport] Initial report gagal: ${err.message}`));
-  const schedule = () => {
-    reportTimer = setTimeout(async () => {
-      await buildDailyProjectReport().catch((err) => console.warn(`[ProjectReport] Daily report gagal: ${err.message}`));
-      schedule();
-    }, msUntilNextReport());
-  };
-  schedule();
 }

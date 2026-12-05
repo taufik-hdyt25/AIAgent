@@ -168,6 +168,14 @@
         <div class="feed-item">Memuat aktivitas kantor...</div>
       </div>
     </div>
+    <div class="card">
+      <h3>Project Terhubung</h3>
+      <div id="projectFeed" style="font-size:11px;line-height:1.45;color:#cbd5e1;">Memuat project...</div>
+    </div>
+    <div class="card">
+      <h3>TH Blog — Report Harian</h3>
+      <div id="dailyReport" style="font-size:11px;line-height:1.45;color:#cbd5e1;">Memuat laporan...</div>
+    </div>
   </div>
 
   <div class="command-dock">
@@ -1204,6 +1212,17 @@
 
         activityBoard.draw(o.events || [], o);
         renderProjectReport(o.projectReport);
+        const projectFeed = document.getElementById("projectFeed");
+        if (projectFeed) {
+          projectFeed.innerHTML = (o.projects || []).length
+            ? o.projects.map((p) => `<div style="padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)"><strong>${p.projectName}</strong><br><span style="color:${p.status === "failed" || p.status === "blocked" ? "#f87171" : "#34d399"}">${p.status.toUpperCase()}</span> · ${p.task || p.message || "No task"}<br><small>${new Date(p.updatedAt).toLocaleString()}</small></div>`).join("")
+            : "Belum ada project report.";
+        }
+        const dailyReport = document.getElementById("dailyReport");
+        if (dailyReport && o.dailyReport) {
+          const d = o.dailyReport;
+          dailyReport.innerHTML = `<strong>${d.date}</strong><br>${d.summary}<br><span style="color:#facc15">Dibuat: ${d.articlesCreated} · Publish: ${d.articlesPublished} · Gagal: ${d.publishFailed}</span>${d.blockers?.length ? `<br><span style="color:#f87171">Blocker: ${d.blockers.join(", ")}</span>` : ""}`;
+        }
         const feed = document.getElementById("activityFeed");
         if (Array.isArray(o.events) && o.events.length) {
           feed.innerHTML = o.events.map((e) => `<div class="feed-item ${e.role || ''}">${e.text}</div>`).join("");

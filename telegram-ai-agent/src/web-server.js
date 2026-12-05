@@ -149,6 +149,12 @@ import { applyAutoUpdate, checkForUpdates, getCurrentCommit } from "./services/u
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { runProcess } from "./services/cli-runner.js";
 import { createPiEventParser } from "./services/pi-event-parser.js";
+import {
+  saveProjectReport,
+  getProjectReports,
+  getProjectReport,
+  getProjectReportEvents,
+} from "./services/project-report-service.js";
 
 // MIME Types untuk file statis
 const MIME_TYPES = {
@@ -181,6 +187,13 @@ const UNIVERSAL_AI_MODES = new Set(["generate", "structured"]);
 const UNIVERSAL_AI_BODY_MAX = 128 * 1024;
 const TH_ADMIN_OUTPUT_LIMITS = Object.freeze({ shortDescription: { min: 80, max: 500 }, fullDescription: { min: 250, max: 12_000 }, legalDocument: { min: 500, max: 40_000 } });
 const TH_ADMIN_ALLOWED_IPS = new Set(String(process.env.TH_ADMIN_ALLOWED_IPS || "").split(",").map((ip) => ip.trim()).filter(Boolean));
+const PROJECT_REPORT_TOKEN = String(process.env.PROJECT_REPORT_TOKEN || "").trim();
+
+function projectReportAuthorized(req) {
+  if (!PROJECT_REPORT_TOKEN) return false;
+  const supplied = req.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1] || "";
+  return safeEqualSecret(supplied, PROJECT_REPORT_TOKEN);
+}
 
 async function getThAdminApiKey() {
   const envPath = process.env.TH_ADMIN_AGENT_API_KEY_FILE || process.env.ENV_FILE || path.join(os.homedir(), ".th-agent", ".env");
@@ -391,7 +404,7 @@ export function createWebServer() {
     const authPass = process.env.WEB_AUTH_PASS || "";
     const authUser = process.env.WEB_AUTH_USER || "admin";
     const isPublicAsset = /\.(?:css|js|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|map)$/i.test(pathname);
-    const authExempt = pathname === "/login.html" || isPublicAsset || pathname === "/api/auth/login" || pathname === "/api/auth/logout" || pathname === "/webhook/update" || pathname === "/api/ai-generate/health" || pathname === "/api/ai-generate" || pathname === "/api/ai";
+    const authExempt = pathname === "/login.html" || isPublicAsset || pathname === "/api/auth/login" || pathname === "/api/auth/logout" || pathname === "/webhook/update" || pathname === "/api/ai-generate/health" || pathname === "/api/ai-generate" || pathname === "/api/ai" || pathname === "/api/office/projects/report";
 
     if (pathname === "/api/auth/login" && req.method === "POST") {
       const clientIp = getClientIp(req);
@@ -827,6 +840,41 @@ export function createWebServer() {
     }
 
     // API: Ambil Pengaturan
+    if (pathname === "/api/office/projects/report" && req.method === "POST") {
+      if (!projectReportAuthorized(req)) return sendJson(PROJECT_REPORT_TOKEN ? 401 : 503, { ok: false, error: { code: PROJECT_REPORT_TOKEN ? "UNAUTHORIZED" : "INTEGRATION_NOT_CONFIGURED", message: PROJECT_REPORT_TOKEN ? "Invalid or missing project report token" : "PROJECT_REPORT_TOKEN is not configured" } });
+      try {
+        const payload = await readJsonBody(req, 128 * 1024);
+        const result = await saveProjectReport(payload);
+        console.info(`[ProjectReport] project=${result.report.projectId} status=${result.report.status}`);
+        return sendJson(200, { ok: true, data: result.report });
+      } catch (err) {
+        return sendJson(400, { ok: false, error: { code: "INVALID_REPORT", message: err.message } });
+      }
+    }
+
+    if (pathname === "/api/office/projects" && req.method === "GET") {
+      try { return sendJson(200, { ok: true, data: await getProjectReports() }); }
+      catch (err) { return sendJson(500, { ok: false, error: err.message }); }
+    }
+
+    if (pathname.startsWith("/api/office/projects/") && req.method === "GET") {
+      const projectId = decodeURIComponent(pathname.slice("/api/office/projects/".length));
+      try {
+        const report = await getProjectReport(projectId);
+        return report ? sendJson(200, { ok: true, data: report }) : sendJson(404, { ok: false, error: "Project report not found" });
+      } catch (err) { return sendJson(500, { ok: false, error: err.message }); }
+    }
+
+    if (pathname === "/api/office/daily-report" && req.method === "GET") {
+      try { return sendJson(200, { ok: true, data: await getDailyProjectReport(url.searchParams.get("date") || undefined) }); }
+      catch (err) { return sendJson(500, { ok: false, error: err.message }); }
+    }
+
+    if (pathname === "/api/office/project-events" && req.method === "GET") {
+      try { return sendJson(200, { ok: true, data: await getProjectReportEvents(url.searchParams.get("limit") || 20) }); }
+      catch (err) { return sendJson(500, { ok: false, error: err.message }); }
+    }
+
     if (pathname === "/api/office/play-console-check" && req.method === "POST") {
       try {
         const result = await checkPlayConsoleStatus(null);
@@ -938,9 +986,18 @@ export function createWebServer() {
         const freeMem = os.freemem();
         const usedPct = Math.round(((totalMem - freeMem) / totalMem) * 100);
 
+        const projectReports = await getProjectReports();
+        const projectEvents = await getProjectReportEvents(10);
+        const dailyReport = await getDailyProjectReport();
+        for (const event of projectEvents) {
+          events.push({ key: `project:${event.id}`, type: "project", role: event.projectId === "th-blog" ? "writer" : "coder", text: `${event.projectName}: ${event.text}` });
+        }
+
         return sendJson(200, {
           ok: true,
           office: {
+            projects: projectReports,
+            dailyReport,
             autoSpecialist: String(parsed.PI_AUTO_SPECIALIST ?? process.env.PI_AUTO_SPECIALIST ?? "true") !== "false",
             uptimeSec: Math.round(process.uptime()),
             ramUsedPct: usedPct,
@@ -967,8 +1024,8 @@ export function createWebServer() {
                 lastTask: lastSentry || "Monitoring VPS & service",
               },
             },
-            events: events.slice(-15).reverse(),
-            projectReport: await getDailyProjectReport(),
+events: events.slice(-25).reverse(),
+            projectReport: await buildDailyProjectReport(),
           },
         });
       } catch (err) {
