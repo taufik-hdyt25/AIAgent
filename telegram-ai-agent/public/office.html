@@ -198,6 +198,10 @@
         <div class="feed-item">Memuat aktivitas kantor...</div>
       </div>
     </div>
+    <div class="card timeline-panel" id="projectActivity">
+      <div class="card-header"><h3>Aktivitas Project Hari Ini</h3><span class="card-subtitle">timeline</span></div>
+      <div class="timeline-list">Memuat aktivitas...</div>
+    </div>
   </div>
 
   <div class="command-dock">
@@ -218,6 +222,31 @@
       <button type="submit" id="cmdBtn" class="cmd-btn">Kirim Misi</button>
     </form>
   </div>
+
+  <!-- Keep the project timeline independent from the optional 3D module. If WebGL/CDN loading fails,
+       the activity board still renders from the authenticated state API. -->
+  <script>
+    (() => {
+      const panel = document.getElementById('projectActivity');
+      const list = panel?.querySelector('.timeline-list');
+      if (!list) return;
+      const escapeHtml = (value) => String(value ?? '').replace(/[&<>\"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]));
+      const render = (items) => {
+        const recent = Array.isArray(items) ? items.slice(0, 12) : [];
+        list.innerHTML = recent.length ? recent.map((item) => `<div class="timeline-item ${escapeHtml(item.status)}"><strong>${escapeHtml(item.projectName || item.projectId)}</strong> · <span>${escapeHtml(item.status)}</span><br>${escapeHtml(item.title || item.summary)}<br><small style="color:#94a3b8">${new Date(item.occurredAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</small></div>`).join('') : 'Belum ada aktivitas project hari ini.';
+      };
+      const poll = async () => {
+        try {
+          const response = await fetch('/api/office/state', { cache: 'no-store' });
+          if (!response.ok) return;
+          const data = await response.json();
+          if (data.ok && data.office) render(data.office.dailyActivity);
+        } catch (_) {}
+      };
+      poll();
+      setInterval(poll, 30000);
+    })();
+  </script>
 
   <script type="module">
     import * as THREE from "three";
@@ -1274,12 +1303,6 @@
       };
     }
     connectOfficeEventStream();
-
-    const activityPanel = document.createElement('div');
-    activityPanel.id = 'projectActivity';
-    activityPanel.className = 'card timeline-panel';
-    activityPanel.innerHTML = '<div class="card-header"><h3>Aktivitas Project Hari Ini</h3><span class="card-subtitle">timeline</span></div><div class="timeline-list">Memuat aktivitas...</div>';
-    document.querySelector('.side-panel').appendChild(activityPanel);
 
     const cmdForm = document.getElementById("cmdForm");
     const cmdInput = document.getElementById("cmdInput");
