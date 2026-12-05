@@ -80,7 +80,7 @@
 
     .side-panel {
       position: fixed; top: 70px; right: 14px; width: min(380px, calc(100vw - 28px));
-      max-height: calc(100vh - 170px); overflow-y: auto; scrollbar-width: thin;
+      max-height: calc(100vh - 105px); overflow-y: auto; scrollbar-width: thin;
       display: flex; flex-direction: column; gap: 10px; z-index: 20; pointer-events: none;
       padding-bottom: 4px;
     }
@@ -145,8 +145,7 @@
       .topbar { top: 8px; left: 8px; right: 8px; }
       .topbar .pill-bar { max-width: calc(100vw - 16px); }
       .topbar > div:last-child { display:none !important; }
-      .side-panel { top: 62px; right: 8px; width: min(330px, calc(100vw - 16px)); max-height: 48vh; }
-      .side-panel .card:nth-child(n+4) { display:none; }
+      .side-panel { top: 62px; right: 8px; width: min(330px, calc(100vw - 16px)); max-height: calc(100vh - 135px); }
       .command-dock { bottom: 8px; width: calc(100vw - 16px); }
       .cmd-select { max-width: 105px; }
       .cmd-btn { padding-inline: 10px; }
@@ -155,8 +154,8 @@
   <script type="importmap">
     {
       "imports": {
-        "three": "https://esm.sh/three@0.170.0",
-        "three/addons/": "https://esm.sh/three@0.170.0/examples/jsm/"
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
       }
     }
   </script>
@@ -255,7 +254,7 @@
     const canvas = document.getElementById("scene");
     const labelsRoot = document.getElementById("labels");
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -299,7 +298,7 @@
     const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.55);
     sunLight.position.set(7, 13, 9);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.mapSize.set(1024, 1024);
     sunLight.shadow.bias = -0.0005;
     scene.add(sunLight);
 
