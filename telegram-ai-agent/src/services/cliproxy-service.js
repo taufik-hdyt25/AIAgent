@@ -210,18 +210,18 @@ export async function refreshCpaCredentials() {
 }
 
 export async function startCpaOAuth(provider = "antigravity") {
-  // AIconnect/AIClient2API mengelola OAuth melalui dashboard webnya sendiri.
-  // Jangan memanggil endpoint management CLIProxy lama yang tidak tersedia di port 3013.
-  if (baseUrl().includes(":3013")) return { provider, url: aiconnectLoginUrl(), state: "aiconnect-dashboard" };
+  // Generate OAuth URLs from CLIProxy's management API so the Web Settings
+  // page can start provider login directly instead of opening its dashboard.
   const allowed = ["antigravity", "claude", "codex", "kimi", "kimi-ai", "xai", "devin", "meta"];
   const p = String(provider || "").toLowerCase();
   if (!allowed.includes(p)) throw new Error(`Provider OAuth tidak didukung: ${provider}`);
 
   const res = await request(`/v8/management/oauth/auth-url?provider=${encodeURIComponent(p)}`, {
     key: "mgmt",
+    endpoint: "management",
   });
   if (!res.ok || res.data?.status === "error" || !res.data?.url) {
-    throw new Error(res.error || res.data?.error || `Gagal membuat URL login (HTTP ${res.status})`);
+    throw new Error(res.error || errorText(res.data, `Gagal membuat URL login (HTTP ${res.status})`));
   }
   return { provider: p, url: res.data.url, state: res.data.state || "" };
 }
@@ -230,6 +230,7 @@ export async function getCpaOAuthStatus(state) {
   if (!state) throw new Error("state wajib diisi.");
   const res = await request(`/v8/management/oauth/status?state=${encodeURIComponent(state)}`, {
     key: "mgmt",
+    endpoint: "management",
   });
   if (!res.ok) {
     throw new Error(res.error || res.data?.error || `Gagal cek status (HTTP ${res.status})`);
@@ -252,6 +253,7 @@ export async function submitCpaOAuthCallback({ provider, redirectUrl, state, cod
   const res = await request("/v8/management/oauth/callback", {
     method: "POST",
     key: "mgmt",
+    endpoint: "management",
     body: payload,
     timeoutMs: 20000,
   });

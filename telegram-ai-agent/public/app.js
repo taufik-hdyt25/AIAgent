@@ -1089,8 +1089,8 @@ async function startCpaLogin() {
       cpaAuthUrl.textContent = data.url;
     }
     if (cpaCallbackUrl) cpaCallbackUrl.value = "";
-    setCpaOAuthStatus(data.state === "aiconnect-dashboard" ? "Dashboard AIconnect dibuka. Selesaikan login di sana, lalu kembali dan klik Refresh." : "Buka URL di atas, login, lalu tempel URL callback yang gagal dimuat.", "#facc15");
-    if (data.state !== "aiconnect-dashboard") pollCpaOAuthStatus();
+    setCpaOAuthStatus("Buka URL login provider di atas. Setelah login, callback akan diproses otomatis jika service dapat menerimanya; jika tidak, tempel URL callback lengkap di bawah.", "#facc15");
+    pollCpaOAuthStatus();
     window.open(data.url, "_blank", "noopener");
   } catch (err) {
     setCpaOAuthStatus(`❌ ${err.message}`, "#f87171");
