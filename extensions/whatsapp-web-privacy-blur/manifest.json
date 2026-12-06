@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "WhatsApp Web Privacy Blur",
+  "version": "1.0.0",
+  "description": "Blur WhatsApp Web chats, previews, names, avatars, and media with hover reveal and a quick toggle.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://web.whatsapp.com/*"],
+  "action": {
+    "default_title": "WhatsApp Privacy Blur",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://web.whatsapp.com/*"],
+      "css": ["privacy-blur.css"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
