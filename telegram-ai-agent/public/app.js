@@ -970,6 +970,8 @@ const cpaStatusText = document.getElementById("cpaStatusText");
 const cpaProvider = document.getElementById("cpaProvider");
 const btnCpaLogin = document.getElementById("btnCpaLogin");
 const btnCpaRefresh = document.getElementById("btnCpaRefresh");
+const btnCpaSyncModels = document.getElementById("btnCpaSyncModels");
+const cpaActiveProviders = document.getElementById("cpaActiveProviders");
 const cpaLoginBox = document.getElementById("cpaLoginBox");
 const cpaAuthUrl = document.getElementById("cpaAuthUrl");
 const cpaCallbackUrl = document.getElementById("cpaCallbackUrl");
@@ -1001,12 +1003,22 @@ async function loadCpaStatus() {
     }
 
     const creds = Array.isArray(data.credentials) ? data.credentials : [];
+    const activeCreds = creds.filter((c) => !c.disabled);
     const credText = creds.length
-      ? creds.map((c) => `${c.provider || "?"}${c.label ? ` (${c.label})` : ""}`).join(", ")
+      ? creds.map((c) => `${c.provider || "?"}${c.label ? ` (${c.label})` : ""}${c.disabled ? " [nonaktif]" : ""}`).join(", ")
       : "belum ada akun";
     cpaStatusText.textContent =
       `${data.url} · ${data.modelCount || 0} model · akun: ${credText}` +
       (data.errors?.management ? ` · management: ${data.errors.management}` : "");
+    if (cpaActiveProviders) {
+      const providers = [...new Set(activeCreds.map((c) => String(c.provider || "unknown").toLowerCase()))];
+      cpaActiveProviders.innerHTML = providers.length
+        ? providers.map((provider) => `<span style="display:inline-flex; align-items:center; gap:6px; font-size:0.75rem; padding:4px 6px 4px 8px; border-radius:999px; background:rgba(16,185,129,0.14); color:#6ee7b7; border:1px solid rgba(52,211,153,0.35);">● ${escapeHtml(provider)} <button type="button" data-delete-cpa-provider="${escapeHtml(provider)}" title="Hapus semua kredensial provider ini" style="border:0; background:transparent; color:#fca5a5; cursor:pointer; font-weight:700; padding:0 2px;">×</button></span>`).join("")
+        : '<span class="form-help">Belum ada provider aktif.</span>';
+      cpaActiveProviders.querySelectorAll("[data-delete-cpa-provider]").forEach((button) => {
+        button.addEventListener("click", () => deleteCpaProvider(button.dataset.deleteCpaProvider));
+      });
+    }
     if (data.modelSync?.synced) await loadSettings();
   } catch (err) {
     cpaStatusBadge.className = "badge";
@@ -1116,8 +1128,43 @@ async function submitCpaCallback() {
   }
 }
 
+async function deleteCpaProvider(provider) {
+  if (!provider || !confirm(`Hapus semua kredensial provider '${provider}' dari AIconnect? Tindakan ini permanen.`)) return;
+  try {
+    const res = await fetch("/api/cliproxy/providers/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Gagal menghapus provider");
+    showToast(`Provider ${provider} dihapus (${data.deleted || 0} kredensial).`, "info");
+    if (data.modelSync) reportCpaModelSync(data.modelSync);
+    await loadCpaStatus();
+  } catch (err) {
+    showToast(`Gagal hapus provider: ${err.message}`, "error", 7000);
+  }
+}
+
+async function syncCpaModels() {
+  if (btnCpaSyncModels) btnCpaSyncModels.disabled = true;
+  try {
+    const res = await fetch("/api/cliproxy/sync-models", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || data.modelSync?.message || "Sinkronisasi model gagal");
+    showToast(`Model AIconnect disinkronkan (${data.modelSync?.count || data.modelCount || 0}).`, "success");
+    await loadSettings();
+    await loadCpaStatus();
+  } catch (err) {
+    showToast(`Gagal sync model: ${err.message}`, "error", 7000);
+  } finally {
+    if (btnCpaSyncModels) btnCpaSyncModels.disabled = false;
+  }
+}
+
 if (btnCpaLogin) btnCpaLogin.addEventListener("click", startCpaLogin);
 if (btnCpaRefresh) btnCpaRefresh.addEventListener("click", loadCpaStatus);
+if (btnCpaSyncModels) btnCpaSyncModels.addEventListener("click", syncCpaModels);
 if (btnCpaSubmitCallback) btnCpaSubmitCallback.addEventListener("click", submitCpaCallback);
 loadCpaStatus();
 

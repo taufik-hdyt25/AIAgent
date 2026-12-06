@@ -99,6 +99,7 @@ import {
   setCpaCredentialDisabled,
   deleteCpaCredential,
   refreshCpaCredentials,
+  getCpaUsage,
 } from "./services/cliproxy-service.js";
 import { loadWatchConfig, saveWatchConfig } from "./services/github-service.js";
 import {
@@ -641,7 +642,7 @@ export function createWebServer() {
       const expectedKey = await getThAdminApiKey();
       if (!expectedKey) return sendJson(503, { ok: false, error: { code: "INTEGRATION_NOT_CONFIGURED", message: "TH Agent chat is not configured" } });
       let body = "";
-      req.setTimeout(15_000, () => req.destroy());
+      req.setTimeout(600_000, () => req.destroy());
       try {
         for await (const chunk of req) {
           body += chunk;
@@ -707,7 +708,7 @@ export function createWebServer() {
       }
 
       let body = "";
-      req.setTimeout(15_000, () => req.destroy());
+      req.setTimeout(600_000, () => req.destroy());
       try {
         for await (const chunk of req) {
           body += chunk;
@@ -803,12 +804,13 @@ export function createWebServer() {
         const controller = new AbortController();
         const timeoutMs = Math.max(30_000, Math.min(Number(agentSettings.TH_ADMIN_AGENT_TIMEOUT_MS) || 240_000, 600_000));
         const timeout = setTimeout(() => controller.abort(), timeoutMs);
-        try {
+        const runIntegrationModel = async (targetProvider, targetModel) => {
           const parser = createPiEventParser();
-          const modelArgs = selectedModel.startsWith("groq/") || selectedModel === "openai/gpt-oss-120b" || selectedModel === "llama-3.1-8b-instant"
-            ? ["--provider", "groq", "--model", selectedModel.replace(/^groq\//, "")]
-            : ["--provider", provider, "--model", selectedModel];
+          const modelArgs = targetModel.startsWith("groq/") || targetModel === "openai/gpt-oss-120b" || targetModel === "llama-3.1-8b-instant"
+            ? ["--provider", "groq", "--model", targetModel.replace(/^groq\//, "")]
+            : ["--provider", targetProvider, "--model", targetModel];
           const args = ["--mode", "json", "--print", integrationPrompt(task, input), "--no-session", "--no-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", ...modelArgs];
+          const groqKey = (agentSettings.GROQ_API_KEY || process.env.GROQ_API_KEY || "").trim();
           const result = await runProcess({
             command: process.env.PI_BIN || agentSettings.PI_BIN || "pi",
             args,
@@ -817,22 +819,44 @@ export function createWebServer() {
             maxTimeoutMs: timeoutMs,
             maxOutput: 48_000,
             signal: controller.signal,
-            env: { ...process.env, CI: "true", NONINTERACTIVE: "1" },
+            env: { ...process.env, ...(groqKey ? { GROQ_API_KEY: groqKey } : {}), CI: "true", NONINTERACTIVE: "1" },
             onStdout: (chunk) => parser.push(chunk),
           });
           if (result.timedOut || result.cancelled) throw new Error("Generation timed out");
-          if (result.error || result.code !== 0) {
-            const diagnostic = String(result.error || result.stderr || `exit ${result.code}`).replace(/[\r\n]+/g, " ").slice(0, 300);
-            console.error(`[th-admin-integration] task=${task} model=${selectedModel} status=cli_error detail=${diagnostic} id=${taskId}`);
+          const piText = parser.getText();
+          const piError = parser.getError();
+          if (result.error || result.code !== 0 || (!piText && piError)) {
+            const diagnostic = String(piError || result.error || result.stderr || `exit ${result.code}`).replace(/[\r\n]+/g, " ").slice(0, 300);
+            console.error(`[th-admin-integration] task=${task} model=${targetModel} status=cli_error detail=${diagnostic} id=${taskId}`);
+            if (/429|RESOURCE_EXHAUSTED|rate.?limit|quota/i.test(diagnostic)) {
+              throw Object.assign(new Error("Model AI sedang kehabisan kuota atau terkena rate limit. Coba lagi nanti atau ganti model aktif."), { status: 429, code: "RATE_LIMITED" });
+            }
             throw new Error("Active model failed");
           }
-          const data = normalizeIntegrationResult(task, parser.getText() || result.stdout);
-          console.info(`[th-admin-integration] task=${task} model=${selectedModel} durationMs=${Date.now() - startedAt} status=ok id=${taskId}`);
+          return normalizeIntegrationResult(task, piText || result.stdout);
+        };
+        try {
+          let data;
+          let usedModel = selectedModel;
+          try {
+            data = await runIntegrationModel(provider, selectedModel);
+          } catch (primaryErr) {
+            const groqKey = (agentSettings.GROQ_API_KEY || process.env.GROQ_API_KEY || "").trim();
+            const canFallbackToGroq = !model && groqKey && !selectedModel.startsWith("groq/") && selectedModel !== "openai/gpt-oss-120b" && !controller.signal.aborted;
+            if (!canFallbackToGroq) throw primaryErr;
+            usedModel = "openai/gpt-oss-120b";
+            console.warn(`[th-admin-integration] task=${task} primaryModel=${selectedModel} fallbackModel=${usedModel} id=${taskId}`);
+            data = await runIntegrationModel("groq", usedModel);
+          }
+          console.info(`[th-admin-integration] task=${task} model=${usedModel} durationMs=${Date.now() - startedAt} status=ok id=${taskId}`);
           return sendJson(200, { ok: true, data });
         } catch (err) {
           const timedOut = controller.signal.aborted || /timed out/i.test(err.message || "");
-          console.error(`[th-admin-integration] task=${task} model=${selectedModel} durationMs=${Date.now() - startedAt} status=error code=${timedOut ? "TIMEOUT" : "GENERATION_FAILED"} id=${taskId}`);
-          return sendJson(timedOut ? 504 : 502, { ok: false, error: { code: timedOut ? "TIMEOUT" : "GENERATION_FAILED", message: timedOut ? "Generation timed out" : "The active model could not complete this request" } });
+          const code = timedOut ? "TIMEOUT" : (err.code || "GENERATION_FAILED");
+          const status = timedOut ? 504 : (err.status || 502);
+          const message = timedOut ? "Generation timed out" : (err.code === "RATE_LIMITED" ? err.message : "The active model could not complete this request");
+          console.error(`[th-admin-integration] task=${task} model=${selectedModel} durationMs=${Date.now() - startedAt} status=error code=${code} id=${taskId}`);
+          return sendJson(status, { ok: false, error: { code, message } });
         } finally {
           clearTimeout(timeout);
         }
@@ -1154,7 +1178,17 @@ events: events.slice(-25).reverse(),
     if (pathname === "/api/usage" && req.method === "GET") {
       try {
         const stats = await loadUsageStats();
-        return sendJson(200, { ok: true, stats });
+        const aiconnect = await getCpaUsage({ refresh: url.searchParams.get("refresh") === "true" });
+        return sendJson(200, { ok: true, stats, aiconnect });
+      } catch (err) {
+        return sendError(500, err.message);
+      }
+    }
+
+    // API: Usage/quota aktual dari AIconnect per provider/account
+    if (pathname === "/api/cliproxy/usage" && req.method === "GET") {
+      try {
+        return sendJson(200, await getCpaUsage({ refresh: url.searchParams.get("refresh") === "true" }));
       } catch (err) {
         return sendError(500, err.message);
       }
@@ -1341,6 +1375,20 @@ events: events.slice(-25).reverse(),
       }
     }
 
+    // API: Sinkronisasi model AIconnect -> provider Pi aktif
+    if (pathname === "/api/cliproxy/sync-models" && req.method === "POST") {
+      try {
+        const status = await getCpaStatus();
+        if (!status.modelsOk) {
+          return sendJson(502, { ok: false, error: status.errors.models || "Model AIconnect tidak dapat diambil." });
+        }
+        const modelSync = await syncCpaModelsIfActive(status.url, status.models);
+        return sendJson(modelSync.synced ? 200 : 502, { ok: modelSync.synced, ...status, modelSync });
+      } catch (err) {
+        return sendError(500, err.message);
+      }
+    }
+
     // API: Status CLIProxyAPI (server 8317)
     if (pathname === "/api/cliproxy/status" && req.method === "GET") {
       try {
@@ -1424,6 +1472,28 @@ events: events.slice(-25).reverse(),
         await deleteCpaCredential(payload.name);
         const modelSync = await syncCpaAfterCredentialChange();
         return sendJson(200, { ok: true, credentials: await listCpaCredentials(), modelSync });
+      } catch (err) {
+        return sendError(400, err.message);
+      }
+    }
+
+    // Hapus seluruh koneksi/kredensial AIconnect untuk satu provider (mis. antigravity/codex).
+    if (pathname === "/api/cliproxy/providers/delete" && req.method === "POST") {
+      try {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        const payload = JSON.parse(body || "{}");
+        const provider = String(payload.provider || "").trim().toLowerCase();
+        if (!provider) return sendError(400, "Provider wajib diisi.");
+        const aliases = new Set([provider, provider.replace(/[-_\s]/g, ""), provider === "antigravity" ? "antigravify" : ""]);
+        const credentials = await listCpaCredentials();
+        const matches = credentials.filter((item) => {
+          const value = String(item.provider || "").toLowerCase();
+          return aliases.has(value) || aliases.has(value.replace(/[-_\s]/g, ""));
+        });
+        for (const item of matches) await deleteCpaCredential(item.name);
+        const modelSync = await syncCpaAfterCredentialChange();
+        return sendJson(200, { ok: true, provider, deleted: matches.length, credentials: await listCpaCredentials(), modelSync });
       } catch (err) {
         return sendError(400, err.message);
       }

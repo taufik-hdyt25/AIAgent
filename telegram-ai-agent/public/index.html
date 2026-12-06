@@ -469,6 +469,12 @@ gemini-3.8-flash | Gemini Flash" style="width: 100%; margin-bottom: 8px; resize:
               <span class="badge" id="cpaStatusBadge">Memeriksa...</span>
             </div>
             <p id="cpaStatusText" style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 1rem;">-</p>
+            <div class="label-row" style="margin-bottom: 0.5rem;">
+              <label class="form-label">PROVIDER AICONNECT AKTIF</label>
+              <span class="label-hint">Sumber: gateway AIconnect</span>
+            </div>
+            <div id="cpaActiveProviders" style="display:flex; flex-wrap:wrap; gap:6px; min-height:28px; margin-bottom:12px;"><span class="form-help">Memuat provider...</span></div>
+            <p class="form-help" style="margin: -4px 0 12px;">Provider diambil dari kredensial aktif AIconnect. Gunakan tombol hapus di daftar kredensial untuk menghapus akun tertentu.</p>
 
             <div style="display: flex; gap: 8px; margin-bottom: 10px;">
               <select id="cpaProvider" class="form-select font-mono" style="flex: 1;">
@@ -481,6 +487,9 @@ gemini-3.8-flash | Gemini Flash" style="width: 100%; margin-bottom: 8px; resize:
               </button>
               <button type="button" id="btnCpaRefresh" style="font-size: 0.82rem; padding: 7px 12px; white-space: nowrap; background: none; color: #94a3b8; border: 1px solid rgba(148,163,184,0.3); border-radius: 6px; cursor: pointer;">
                 ⟳ Refresh
+              </button>
+              <button type="button" id="btnCpaSyncModels" style="font-size: 0.82rem; padding: 7px 12px; white-space: nowrap; background: rgba(5,150,105,0.15); color: #34d399; border: 1px solid rgba(52,211,153,0.4); border-radius: 6px; cursor: pointer;">
+                ⇄ Sync Model
               </button>
               <button type="button" id="btnManageCredentials" style="font-size: 0.82rem; padding: 7px 12px; white-space: nowrap; background: rgba(99,102,241,0.15); color: #a5b4fc; border: 1px solid rgba(99,102,241,0.4); border-radius: 6px; cursor: pointer;">
                 👥 Kredensial AIconnect
