@@ -17,7 +17,19 @@ function clientKey() {
   return process.env.CLIPROXY_CLIENT_KEY || process.env.PI_SERVER_API_KEY || "";
 }
 
-async function request(path, { method = "GET", headers = {}, body, key = "mgmt", timeoutMs = 15000 } = {}) {
+function managementBaseUrl() {
+  return (process.env.CLIPROXY_URL || baseUrl()).replace(/\/+$/, "");
+}
+
+function errorText(data, fallback = "Unknown gateway error") {
+  const value = data?.error;
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object") return value.message || value.error || JSON.stringify(value);
+  return data?.message || fallback;
+}
+
+async function request(path, { method = "GET", headers = {}, body, key = "mgmt", timeoutMs = 15000, endpoint = "gateway" } = {}) {
+  const requestBaseUrl = endpoint === "management" ? managementBaseUrl() : baseUrl();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -26,7 +38,7 @@ async function request(path, { method = "GET", headers = {}, body, key = "mgmt",
     if (key === "client" && clientKey()) h.Authorization = `Bearer ${clientKey()}`;
     if (body !== undefined) h["Content-Type"] = "application/json";
 
-    const res = await fetch(`${baseUrl()}${path}`, {
+    const res = await fetch(`${requestBaseUrl}${path}`, {
       method,
       headers: h,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -52,11 +64,47 @@ async function request(path, { method = "GET", headers = {}, body, key = "mgmt",
   }
 }
 
+/**
+ * Ambil usage/quota aktual dari dashboard AIconnect.
+ * AIconnect menghitung kuota per credential/provider; endpoint ini sengaja
+ * dipanggil best-effort karena versi gateway lama bisa tidak memilikinya.
+ */
+export async function getCpaUsage({ refresh = false } = {}) {
+  const suffix = refresh ? "?refresh=true" : "";
+  const [usageRes, providersRes] = await Promise.all([
+    request(`/api/usage${suffix}`, { key: "mgmt", timeoutMs: 20000 }),
+    request("/api/usage/supported-providers", { key: "mgmt", timeoutMs: 10000 }),
+  ]);
+
+  if (!usageRes.ok) {
+    const detail = usageRes.error || usageRes.data?.error?.message || usageRes.data?.error || `HTTP ${usageRes.status}`;
+    return {
+      ok: false,
+      available: false,
+      source: "aiconnect",
+      url: baseUrl(),
+      error: `AIconnect usage tidak tersedia: ${detail}`,
+      supportedProviders: providersRes.ok ? (providersRes.data?.providers || providersRes.data || []) : [],
+    };
+  }
+
+  const payload = usageRes.data || {};
+  return {
+    ok: true,
+    available: true,
+    source: "aiconnect",
+    url: baseUrl(),
+    refreshed: refresh,
+    supportedProviders: providersRes.ok ? (providersRes.data?.providers || providersRes.data || []) : [],
+    ...payload,
+  };
+}
+
 export async function getCpaStatus() {
   const modelPath = new URL(unifiedModelUrl(`${baseUrl()}/v1`)).pathname + "/models";
   const basePath = new URL(baseUrl()).pathname.replace(/\/+$/, "");
   const modelsRes = await request(modelPath.slice(basePath.length), { key: "client", timeoutMs: 6000 });
-  const credsRes = await request("/v8/management/credentials", { key: "mgmt", timeoutMs: 6000 });
+  const credsRes = await request("/v8/management/credentials", { key: "mgmt", endpoint: "management", timeoutMs: 6000 });
 
   const models = Array.isArray(modelsRes.data?.data)
     ? modelsRes.data.data
@@ -86,16 +134,16 @@ export async function getCpaStatus() {
       status: c.status || c.Status || "",
     })),
     errors: {
-      models: modelsRes.ok ? null : modelsRes.error || `HTTP ${modelsRes.status}`,
-      management: credsRes.ok ? null : credsRes.error || `HTTP ${credsRes.status}`,
+      models: modelsRes.ok ? null : modelsRes.error || errorText(modelsRes.data, `HTTP ${modelsRes.status}`),
+      management: credsRes.ok ? null : credsRes.error || errorText(credsRes.data, `HTTP ${credsRes.status}`),
     },
   };
 }
 
 export async function listCpaCredentials() {
-  const res = await request("/v8/management/credentials", { key: "mgmt" });
+  const res = await request("/v8/management/credentials", { key: "mgmt", endpoint: "management" });
   if (!res.ok) {
-    throw new Error(res.error || res.data?.error || `Gagal memuat kredensial (HTTP ${res.status})`);
+    throw new Error(res.error || errorText(res.data, `Gagal memuat kredensial (HTTP ${res.status})`));
   }
   const files = Array.isArray(res.data?.files)
     ? res.data.files
@@ -124,10 +172,11 @@ export async function setCpaCredentialDisabled(name, disabled) {
   const res = await request("/v8/management/credentials/status", {
     method: "PATCH",
     key: "mgmt",
+    endpoint: "management",
     body: { name, disabled: Boolean(disabled) },
   });
   if (!res.ok || (res.data && res.data.status === "error")) {
-    throw new Error(res.error || res.data?.error || `Gagal mengubah status (HTTP ${res.status})`);
+    throw new Error(res.error || errorText(res.data, `Gagal mengubah status (HTTP ${res.status})`));
   }
   return res.data || { status: "ok" };
 }
@@ -137,10 +186,11 @@ export async function deleteCpaCredential(name) {
   const res = await request("/v8/management/credentials", {
     method: "DELETE",
     key: "mgmt",
+    endpoint: "management",
     body: { name },
   });
   if (!res.ok || (res.data && res.data.status === "error")) {
-    throw new Error(res.error || res.data?.error || `Gagal menghapus kredensial (HTTP ${res.status})`);
+    throw new Error(res.error || errorText(res.data, `Gagal menghapus kredensial (HTTP ${res.status})`));
   }
   return res.data || { status: "ok" };
 }
@@ -149,11 +199,12 @@ export async function refreshCpaCredentials() {
   const res = await request("/v8/management/credentials/refresh", {
     method: "POST",
     key: "mgmt",
+    endpoint: "management",
     body: { all: true },
     timeoutMs: 30000,
   });
   if (!res.ok || (res.data && res.data.status === "error")) {
-    throw new Error(res.error || res.data?.error || `Gagal refresh kredensial (HTTP ${res.status})`);
+    throw new Error(res.error || errorText(res.data, `Gagal refresh kredensial (HTTP ${res.status})`));
   }
   return res.data || { status: "ok" };
 }

@@ -1252,7 +1252,8 @@ async function loadCredentials() {
     if (!res.ok || !data.ok) throw new Error(data.error || "Gagal memuat kredensial");
     renderCredentials(data.credentials || []);
   } catch (err) {
-    credList.innerHTML = `<div class="cred-empty" style="color:#f87171;">Gagal memuat: ${escapeHtml(err.message)}</div>`;
+    const message = err?.message || (typeof err === "string" ? err : JSON.stringify(err));
+    credList.innerHTML = `<div class="cred-empty" style="color:#f87171;">Gagal memuat: ${escapeHtml(message)}</div>`;
   }
 }
 

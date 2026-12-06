@@ -188,7 +188,19 @@ export async function fetchRemoteModels(baseUrl, apiKey) {
       clearTimeout(timeoutId);
       if (!res.ok) continue;
 
-      const data = await res.json();
+      let data;
+      try {
+        if (typeof res.text === "function") {
+          const text = await res.text();
+          data = text ? JSON.parse(text) : null;
+        } else {
+          data = await res.json();
+        }
+      } catch {
+        // Some gateways prepend a short status/banner before JSON. Ignore that
+        // endpoint and continue to the next compatible model route.
+        continue;
+      }
       let list = [];
       if (Array.isArray(data?.data)) {
         list = data.data;
