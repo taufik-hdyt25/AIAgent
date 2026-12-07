@@ -2,59 +2,53 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveSpecialist } from '../src/services/specialist-router.js';
 
-function withRoutingEnv(run) {
-  const settings = {
-    PI_PROVIDER: 'aiconnect', PI_MODEL: 'openai-codex-oauth:default',
-    PI_AUTO_SPECIALIST: 'true', PI_CODER_PROVIDER: 'coder-alias',
-    PI_CODER_MODEL: 'openai-codex-oauth:coder',
-    PI_WRITER_PROVIDER: 'writer-alias', PI_WRITER_MODEL: 'gemini-antigravity:writer',
-  };
+function withRoutingEnv(settings, run) {
   const before = Object.fromEntries(Object.keys(settings).map(k => [k, process.env[k]]));
   Object.assign(process.env, settings);
   try { run(); } finally {
-    for (const [k, v] of Object.entries(before)) {
-      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    for (const [k, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[k]; else process.env[k] = value;
     }
   }
 }
 
-for (const selectedModel of [
-  'openai-codex-oauth:gpt-5.6-sol',
-  'gemini-antigravity:gemini-4-hydrogen-high',
-  'gemini-antigravity:gemini-claude-sonnet-4-6',
-]) {
-  test(`manual selection preserves provider-qualified routing: ${selectedModel}`, () => {
-    withRoutingEnv(() => {
-      for (const [userMessage, role] of [['perbaiki bug API', 'coder'], ['buat caption produk', 'writer'], ['halo', 'coder']]) {
-        const result = resolveSpecialist({ userMessage, selectedModel });
-        assert.equal(result.model, selectedModel);
-        assert.equal(result.provider, 'aiconnect');
-        assert.equal(result.role, role);
-      }
-    });
-  });
-}
+const legacy = {
+  PI_PROVIDER: 'aiconnect', PI_MODEL: 'openai-codex-oauth:gpt-5.6-luna', PI_AUTO_SPECIALIST: 'true',
+  PI_CODER_PROVIDER: 'a2-codex', PI_CODER_MODEL: 'gemini-4-hydrogen-xhigh',
+  PI_WRITER_PROVIDER: 'a2-codex', PI_WRITER_MODEL: 'gemini-3-flash',
+};
 
-test('automatic jobs without a manual choice retain specialist defaults', () => {
-  withRoutingEnv(() => {
-    assert.equal(resolveSpecialist({ userMessage: 'perbaiki bug' }).model, 'openai-codex-oauth:coder');
-    assert.equal(resolveSpecialist({ userMessage: 'buat caption' }).model, 'gemini-antigravity:writer');
-    assert.equal(resolveSpecialist({ userMessage: 'buat caption' }).provider, 'writer-alias');
+test('saved gateway defaults and automatic specialists use native Codex', () => {
+  withRoutingEnv(legacy, () => {
+    for (const message of ['perbaiki bug API', 'buat caption produk', 'halo']) {
+      const result = resolveSpecialist({ userMessage: message });
+      assert.equal(result.provider, 'openai-codex');
+      assert.equal(result.model, 'openai-codex/gpt-5.6-luna');
+    }
   });
 });
 
-test('explicit retry override takes precedence over the saved manual choice', () => {
-  withRoutingEnv(() => {
-    const result = resolveSpecialist({ selectedModel: 'gemini-antigravity:old', modelOverride: 'openai-codex-oauth:fallback' });
-    assert.equal(result.model, 'openai-codex-oauth:fallback');
-    assert.equal(result.provider, 'aiconnect');
+test('a stale manual gateway model is not routed back to AI Connect', () => {
+  withRoutingEnv(legacy, () => {
+    const result = resolveSpecialist({ selectedModel: 'aiconnect/openai-codex-oauth:gpt-5.6-luna' });
+    assert.equal(result.provider, 'openai-codex');
+    assert.equal(result.model, 'openai-codex/gpt-5.6-luna');
+  });
+});
+
+test('explicit native selection wins and custom provider models remain selectable', () => {
+  withRoutingEnv({ PI_PROVIDER: 'deepseek', PI_MODEL: 'deepseek/deepseek-chat', PI_AUTO_SPECIALIST: 'true', PI_CODER_PROVIDER: 'deepseek', PI_CODER_MODEL: 'deepseek/deepseek-chat', PI_WRITER_PROVIDER: 'deepseek', PI_WRITER_MODEL: 'deepseek/deepseek-chat' }, () => {
+    assert.equal(resolveSpecialist({ selectedModel: 'deepseek/deepseek-reasoner' }).model, 'deepseek/deepseek-reasoner');
+    const result = resolveSpecialist({ selectedModel: 'deepseek/deepseek-chat', modelOverride: 'openai-codex/gpt-5.6-luna' });
+    assert.equal(result.model, 'openai-codex/gpt-5.6-luna');
     assert.equal(result.role, 'default');
   });
 });
 
-test('manual choice is respected with automatic specialists disabled', () => {
-  withRoutingEnv(() => {
-    process.env.PI_AUTO_SPECIALIST = 'false';
-    assert.equal(resolveSpecialist({ selectedModel: 'gemini-antigravity:chosen' }).model, 'gemini-antigravity:chosen');
+test('disabling specialists retains manual model but still blocks legacy provider', () => {
+  withRoutingEnv({ ...legacy, PI_AUTO_SPECIALIST: 'false' }, () => {
+    const result = resolveSpecialist({ selectedModel: 'aiconnect/gemini-antigravity:writer' });
+    assert.equal(result.provider, 'openai-codex');
+    assert.equal(result.model, 'openai-codex/gpt-5.6-luna');
   });
 });

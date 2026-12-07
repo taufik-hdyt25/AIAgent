@@ -43,11 +43,10 @@ const specialistStatusBadge = document.getElementById("specialistStatusBadge");
 function refreshSpecialistBadge() {
   if (!specialistStatusBadge) return;
   const active = piAutoSpecialistCheckbox ? piAutoSpecialistCheckbox.checked : true;
-  const c = `${piCoderProviderInput?.value || "a2-codex"}/${piCoderModelInput?.value || "gemini-4-hydrogen-xhigh"}`;
-  const w = `${piWriterProviderInput?.value || "a2-codex"}/${piWriterModelInput?.value || "gemini-3-flash"}`;
+  const c = `${piCoderProviderInput?.value || "openai-codex"}/${piCoderModelInput?.value || "gpt-5.6-luna"}`;
+  const w = `${piWriterProviderInput?.value || "openai-codex"}/${piWriterModelInput?.value || "gpt-5.6-luna"}`;
   specialistStatusBadge.textContent = active ? `Coder: ${c} | Writer: ${w}` : "Nonaktif (pakai model utama)";
 }
-const piServerUrlInput = document.getElementById("piServerUrl");
 const btnGetPiModels = document.getElementById("btnGetPiModels");
 const groupPiModel = document.getElementById("groupPiModel");
 const scopeRoleRootRadio = document.getElementById("scopeRoleRoot");
@@ -71,10 +70,6 @@ const badgeModel = document.getElementById("badgeModel");
 const badgeToken = document.getElementById("badgeToken");
 const badgeHost = document.getElementById("badgeHost");
 
-const piServerApiKeyInput = document.getElementById("piServerApiKey");
-const togglePiServerKeyBtn = document.getElementById("togglePiServerKey");
-const eyePiServerIcon = document.getElementById("eyePiServerIcon");
-const badgePiServerKey = document.getElementById("badgePiServerKey");
 
 // Automation & GitHub Elements
 const githubTokenInput = document.getElementById("githubToken");
@@ -174,16 +169,6 @@ toggleTokenBtn.addEventListener("click", () => {
     : `<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>`;
 });
 
-if (togglePiServerKeyBtn && piServerApiKeyInput) {
-  togglePiServerKeyBtn.addEventListener("click", () => {
-    const isPass = piServerApiKeyInput.type === "password";
-    piServerApiKeyInput.type = isPass ? "text" : "password";
-    eyePiServerIcon.innerHTML = isPass
-      ? `<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line>`
-      : `<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>`;
-  });
-}
-
 if (toggleGithubKeyBtn && githubTokenInput) {
   toggleGithubKeyBtn.addEventListener("click", () => {
     const isPass = githubTokenInput.type === "password";
@@ -233,10 +218,10 @@ async function loadSettings() {
     // Populate inputs
     botTokenInput.value = currentSettings.BOT_TOKEN || "";
     if (piAutoSpecialistCheckbox) piAutoSpecialistCheckbox.checked = String(currentSettings.PI_AUTO_SPECIALIST ?? "true") !== "false";
-    if (piCoderProviderInput) piCoderProviderInput.value = currentSettings.PI_CODER_PROVIDER || "a2-codex";
-    if (piCoderModelInput) piCoderModelInput.value = currentSettings.PI_CODER_MODEL || "gemini-4-hydrogen-xhigh";
-    if (piWriterProviderInput) piWriterProviderInput.value = currentSettings.PI_WRITER_PROVIDER || "a2-codex";
-    if (piWriterModelInput) piWriterModelInput.value = currentSettings.PI_WRITER_MODEL || "gemini-3-flash";
+    if (piCoderProviderInput) piCoderProviderInput.value = currentSettings.PI_CODER_PROVIDER || "openai-codex";
+    if (piCoderModelInput) piCoderModelInput.value = currentSettings.PI_CODER_MODEL || "gpt-5.6-luna";
+    if (piWriterProviderInput) piWriterProviderInput.value = currentSettings.PI_WRITER_PROVIDER || "openai-codex";
+    if (piWriterModelInput) piWriterModelInput.value = currentSettings.PI_WRITER_MODEL || "gpt-5.6-luna";
     refreshSpecialistBadge();
     allowedIdsInput.value = currentSettings.ALLOWED_TELEGRAM_IDS || "";
     renderIdChips(currentSettings.ALLOWED_TELEGRAM_IDS);
@@ -264,14 +249,6 @@ async function loadSettings() {
       }
     }
 
-    // Populate Pi Server inputs
-    if (piServerUrlInput) {
-      piServerUrlInput.value = currentSettings.PI_SERVER_URL || "";
-    }
-    if (piServerApiKeyInput) {
-      piServerApiKeyInput.value = currentSettings.PI_SERVER_API_KEY || "";
-    }
-
     // Populate Workspace Access Role & Scope
     if (data.sandboxConfig) {
       const isCustom = data.sandboxConfig.role === "custom" || Boolean(data.sandboxConfig.piSandbox);
@@ -288,19 +265,6 @@ async function loadSettings() {
       if (scopeRoleBadge) {
         scopeRoleBadge.textContent = isCustom ? "Custom (Dibatasi)" : "Auto-Key (Otomatis via Key)";
         scopeRoleBadge.style.color = isCustom ? "#f59e0b" : "#34d399";
-      }
-    }
-
-    // Status Badges
-    if (data.authStatus) {
-      if (badgePiServerKey) {
-        if (data.authStatus.hasPiServerKey) {
-          badgePiServerKey.className = "badge badge-primary";
-          badgePiServerKey.innerHTML = "✓ Key Terpasang";
-        } else {
-          badgePiServerKey.className = "badge";
-          badgePiServerKey.innerHTML = "Belum Diisi";
-        }
       }
     }
 
@@ -802,35 +766,41 @@ function renderPiProviders() {
         ${escapeHtml(p.id)} ${p.isDefault ? '<span style="font-size:0.65rem; background:#059669; color:#fff; padding:1px 6px; border-radius:4px; margin-left:4px;">AKTIF</span>' : '<span style="font-size:0.65rem; color:#94a3b8; margin-left:4px;">TIDAK AKTIF</span>'}
       </div>
       <div style="font-size:0.72rem; color:#94a3b8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-        ${escapeHtml(p.name || p.id)} · ${escapeHtml(p.baseUrl)} · ${(p.models || []).length} model · key: ${p.hasApiKey ? escapeHtml(p.apiKeyMasked || "set") : "none"}
+        ${escapeHtml(p.name || p.id)} · ${p.builtin ? 'Pi native' : escapeHtml(p.baseUrl)} · ${(p.models || []).length} model${p.builtin ? ` · ${p.configured ? 'login siap' : 'perlu login'}` : ''}
       </div>`;
     row.appendChild(info);
 
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex; gap:6px; flex-shrink:0;";
 
-    const editBtn = document.createElement("button");
-    editBtn.type = "button";
-    editBtn.textContent = "Edit";
-    editBtn.style.cssText = "font-size:0.72rem; padding:4px 8px; background:#2563eb; color:#fff; border:none; border-radius:4px; cursor:pointer;";
-    editBtn.addEventListener("click", () => fillPiProviderForm(p));
-    actions.appendChild(editBtn);
+    if (!p.builtin) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.textContent = 'Edit';
+      editBtn.style.cssText = 'font-size:0.72rem; padding:4px 8px; background:#2563eb; color:#fff; border:none; border-radius:4px; cursor:pointer;';
+      editBtn.addEventListener('click', () => fillPiProviderForm(p));
+      actions.appendChild(editBtn);
+    }
 
     if (!p.isDefault) {
       const defBtn = document.createElement("button");
       defBtn.type = "button";
       defBtn.textContent = "Aktifkan";
       defBtn.style.cssText = "font-size:0.72rem; padding:4px 8px; background:#059669; color:#fff; border:none; border-radius:4px; cursor:pointer;";
-      defBtn.addEventListener("click", () => setDefaultPiProvider(p.id));
+      defBtn.disabled = Boolean(p.builtin && !p.configured);
+      defBtn.title = defBtn.disabled ? 'Login provider Pi terlebih dahulu' : '';
+      defBtn.addEventListener('click', () => setDefaultPiProvider(p.id));
       actions.appendChild(defBtn);
     }
 
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.textContent = "Hapus";
-    delBtn.style.cssText = "font-size:0.72rem; padding:4px 8px; background:none; color:#f87171; border:1px solid rgba(248,113,113,0.4); border-radius:4px; cursor:pointer;";
-    delBtn.addEventListener("click", () => deletePiProviderFromUi(p.id));
-    actions.appendChild(delBtn);
+    if (!p.builtin) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.textContent = 'Hapus';
+      delBtn.style.cssText = 'font-size:0.72rem; padding:4px 8px; background:none; color:#f87171; border:1px solid rgba(248,113,113,0.4); border-radius:4px; cursor:pointer;';
+      delBtn.addEventListener('click', () => deletePiProviderFromUi(p.id));
+      actions.appendChild(delBtn);
+    }
 
     row.appendChild(actions);
     piProvidersList.appendChild(row);
@@ -844,7 +814,7 @@ async function loadPiProviders() {
     if (!data.ok) throw new Error(data.error || "Gagal memuat provider");
     piProvidersCache = data.providers || [];
     if (piProviderDefaultBadge) {
-      piProviderDefaultBadge.textContent = `Default: ${data.defaultProvider || "local-pi"}`;
+      piProviderDefaultBadge.textContent = `Default: ${data.defaultProvider || "openai-codex"}`;
     }
     renderPiProviders();
   } catch (err) {
@@ -899,7 +869,7 @@ async function savePiProviderFromUi() {
     if (!res.ok || !data.ok) throw new Error(data.error || "Gagal menyimpan provider");
     piProvidersCache = data.providers || [];
     if (piProviderDefaultBadge) {
-      piProviderDefaultBadge.textContent = `Default: ${data.defaultProvider || "local-pi"}`;
+      piProviderDefaultBadge.textContent = `Default: ${data.defaultProvider || "openai-codex"}`;
     }
     renderPiProviders();
     if (Array.isArray(data.piAllModels || data.piModels)) applyPiModelOptions(data.piAllModels || data.piModels, data.piModel);
@@ -927,8 +897,6 @@ async function setDefaultPiProvider(id) {
     }
     renderPiProviders();
     if (Array.isArray(data.piAllModels || data.piModels)) applyPiModelOptions(data.piAllModels || data.piModels, data.piModel);
-    const activeProvider = piProvidersCache.find((p) => p.id === id);
-    if (piServerUrlInput && activeProvider?.baseUrl) piServerUrlInput.value = activeProvider.baseUrl;
     showToast(data.message || "Provider default diubah.", "success");
   } catch (err) {
     showToast(`Gagal: ${err.message}`, "error");
@@ -947,7 +915,7 @@ async function deletePiProviderFromUi(id) {
     if (!res.ok || !data.ok) throw new Error(data.error || "Gagal menghapus provider");
     piProvidersCache = data.providers || [];
     if (piProviderDefaultBadge) {
-      piProviderDefaultBadge.textContent = `Default: ${data.defaultProvider || "local-pi"}`;
+      piProviderDefaultBadge.textContent = `Default: ${data.defaultProvider || "openai-codex"}`;
     }
     renderPiProviders();
     if (Array.isArray(data.piModels)) applyPiModelOptions(data.piModels, data.piModel);
@@ -964,440 +932,129 @@ if (btnNewPiProvider) {
   btnNewPiProvider.addEventListener("click", clearPiProviderForm);
 }
 
-// ===== AIconnect / AIClient2API account access =====
-const cpaStatusBadge = document.getElementById("cpaStatusBadge");
-const cpaStatusText = document.getElementById("cpaStatusText");
-const cpaProvider = document.getElementById("cpaProvider");
-const btnCpaLogin = document.getElementById("btnCpaLogin");
-const btnCpaRefresh = document.getElementById("btnCpaRefresh");
-const btnCpaSyncModels = document.getElementById("btnCpaSyncModels");
-const cpaActiveProviders = document.getElementById("cpaActiveProviders");
-const cpaLoginBox = document.getElementById("cpaLoginBox");
-const cpaAuthUrl = document.getElementById("cpaAuthUrl");
-const cpaCallbackUrl = document.getElementById("cpaCallbackUrl");
-const btnCpaSubmitCallback = document.getElementById("btnCpaSubmitCallback");
-const cpaOAuthStatus = document.getElementById("cpaOAuthStatus");
+// Pi manages provider credentials on the server; this page receives status only.
+const piAuthProvider = document.getElementById('piAuthProvider');
+const piAuthAccounts = document.getElementById('piAuthAccounts');
+const piAuthFlowBox = document.getElementById('piAuthFlowBox');
+const piAuthLink = document.getElementById('piAuthLink');
+const piAuthMessage = document.getElementById('piAuthMessage');
+const piAuthPromptLabel = document.getElementById('piAuthPromptLabel');
+const piAuthAnswer = document.getElementById('piAuthAnswer');
+const btnPiLogin = document.getElementById('btnPiLogin');
+const btnPiRefresh = document.getElementById('btnPiRefresh');
+const btnPiSubmit = document.getElementById('btnPiSubmit');
+let activePiFlowId = '';
+let piPollTimer;
 
-let cpaState = "";
-let cpaPollTimer = null;
-
-function setCpaOAuthStatus(text, color) {
-  if (!cpaOAuthStatus) return;
-  cpaOAuthStatus.textContent = text;
-  cpaOAuthStatus.style.color = color || "#94a3b8";
+async function piAuthRequest(route, payload) {
+  const res = await fetch(`/api/pi-auth/${route}`, payload === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
 }
 
-async function loadCpaStatus() {
-  if (!cpaStatusBadge) return;
-  try {
-    const res = await fetch("/api/cliproxy/status");
-    const data = await res.json();
-    if (!data.ok) throw new Error(data.error || "Gagal memuat status");
-
-    if (data.reachable) {
-      cpaStatusBadge.className = "badge badge-primary";
-      cpaStatusBadge.innerHTML = "✓ Online";
-    } else {
-      cpaStatusBadge.className = "badge";
-      cpaStatusBadge.innerHTML = "✕ Offline";
-    }
-
-    const creds = Array.isArray(data.credentials) ? data.credentials : [];
-    const activeCreds = creds.filter((c) => !c.disabled);
-    const credText = creds.length
-      ? creds.map((c) => `${c.provider || "?"}${c.label ? ` (${c.label})` : ""}${c.disabled ? " [nonaktif]" : ""}`).join(", ")
-      : "belum ada akun";
-    cpaStatusText.textContent =
-      `${data.url} · ${data.modelCount || 0} model · akun: ${credText}` +
-      (data.errors?.management ? ` · management: ${data.errors.management}` : "");
-    if (cpaActiveProviders) {
-      const providers = [...new Set(activeCreds.map((c) => String(c.provider || "unknown").toLowerCase()))];
-      cpaActiveProviders.innerHTML = providers.length
-        ? providers.map((provider) => `<span style="display:inline-flex; align-items:center; gap:6px; font-size:0.75rem; padding:4px 6px 4px 8px; border-radius:999px; background:rgba(16,185,129,0.14); color:#6ee7b7; border:1px solid rgba(52,211,153,0.35);">● ${escapeHtml(provider)} <button type="button" data-delete-cpa-provider="${escapeHtml(provider)}" title="Hapus semua kredensial provider ini" style="border:0; background:transparent; color:#fca5a5; cursor:pointer; font-weight:700; padding:0 2px;">×</button></span>`).join("")
-        : '<span class="form-help">Belum ada provider aktif.</span>';
-      cpaActiveProviders.querySelectorAll("[data-delete-cpa-provider]").forEach((button) => {
-        button.addEventListener("click", () => deleteCpaProvider(button.dataset.deleteCpaProvider));
-      });
-    }
-    if (data.modelSync?.synced) await loadSettings();
-  } catch (err) {
-    cpaStatusBadge.className = "badge";
-    cpaStatusBadge.innerHTML = "✕ Error";
-    if (cpaStatusText) cpaStatusText.textContent = err.message;
-  }
-}
-
-function stopCpaPolling() {
-  if (cpaPollTimer) {
-    clearInterval(cpaPollTimer);
-    cpaPollTimer = null;
-  }
-}
-
-function reportCpaModelSync(result) {
-  if (!result || result.skipped) return;
-  if (result.synced) {
-    showToast(`Model CLIProxy disinkronkan (${result.count}); aktif: ${result.activeModel}`, "success");
-    loadSettings();
+function renderPiFlow(flow) {
+  if (!flow || !piAuthFlowBox) return;
+  activePiFlowId = flow.id;
+  piAuthFlowBox.hidden = false;
+  piAuthMessage.textContent = flow.state === 'complete' ? 'Login berhasil. Kredensial tersimpan di Pi pada server.'
+    : flow.state === 'error' ? (flow.error || 'Login gagal. Coba lagi.')
+    : flow.state === 'processing' ? 'Memproses login…'
+    : 'Buka halaman login, lalu ikuti instruksi Pi.';
+  if (flow.url && /^https?:\/\//i.test(flow.url)) {
+    piAuthLink.href = flow.url;
+    piAuthLink.hidden = false;
   } else {
-    showToast(result.message || "Sinkronisasi model gagal; konfigurasi lama dipertahankan.", "error", 7000);
+    piAuthLink.removeAttribute('href');
+    piAuthLink.hidden = true;
+  }
+  const prompt = flow.prompt;
+  piAuthPromptLabel.textContent = prompt?.message || '';
+  piAuthAnswer.hidden = !prompt || prompt.type === 'device_code';
+  btnPiSubmit.hidden = piAuthAnswer.hidden;
+  if (prompt) piAuthAnswer.type = prompt.type === 'secret' ? 'password' : 'text';
+  if (flow.state === 'complete' || flow.state === 'error') {
+    clearInterval(piPollTimer);
+    piPollTimer = null;
+    piAuthAnswer.value = '';
+    loadPiAuthStatus();
   }
 }
 
-function pollCpaOAuthStatus() {
-  stopCpaPolling();
-  if (!cpaState) return;
-  cpaPollTimer = setInterval(async () => {
+function pollPiFlow() {
+  clearInterval(piPollTimer);
+  piPollTimer = setInterval(async () => {
+    if (!activePiFlowId) return;
     try {
-      const res = await fetch(`/api/cliproxy/oauth/status?state=${encodeURIComponent(cpaState)}`);
-      const data = await res.json();
-      if (!data.ok) {
-        setCpaOAuthStatus(`Status error: ${data.error || "unknown"}`, "#f87171");
-        return;
-      }
-      const status = data.status || "wait";
-      if (status === "ok") {
-        setCpaOAuthStatus("✅ Login berhasil, kredensial tersimpan.", "#34d399");
-        stopCpaPolling();
-        reportCpaModelSync(data.modelSync);
-        loadCpaStatus();
-      } else if (status === "error") {
-        setCpaOAuthStatus(`❌ Login gagal: ${data.error || "unknown"}`, "#f87171");
-        stopCpaPolling();
-      } else if (status === "wait") {
-        setCpaOAuthStatus("⏳ Menunggu callback / proses token...", "#facc15");
-      }
+      const flow = await piAuthRequest(`flow?id=${encodeURIComponent(activePiFlowId)}`);
+      renderPiFlow(flow);
     } catch (err) {
-      setCpaOAuthStatus(`Gagal cek status: ${err.message}`, "#f87171");
+      clearInterval(piPollTimer);
+      piPollTimer = null;
+      piAuthMessage.textContent = err.message;
     }
   }, 2500);
 }
 
-async function startCpaLogin() {
-  const provider = cpaProvider ? cpaProvider.value : "antigravity";
-  if (btnCpaLogin) btnCpaLogin.disabled = true;
-  setCpaOAuthStatus("Memulai OAuth...", "#94a3b8");
+async function loadPiAuthStatus() {
+  if (!piAuthAccounts) return;
   try {
-    const res = await fetch(`/api/cliproxy/oauth/start?provider=${encodeURIComponent(provider)}`);
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || "Gagal memulai OAuth");
-
-    cpaState = data.state || "";
-    if (cpaLoginBox) cpaLoginBox.style.display = "block";
-    if (cpaAuthUrl) {
-      cpaAuthUrl.href = data.url;
-      cpaAuthUrl.textContent = data.url;
+    const data = await piAuthRequest('status');
+    const selected = piAuthProvider.value;
+    piAuthProvider.replaceChildren();
+    piAuthAccounts.replaceChildren();
+    for (const provider of data.providers) {
+      const option = document.createElement('option');
+      option.value = provider.id;
+      option.textContent = provider.name || provider.id;
+      piAuthProvider.appendChild(option);
+      const row = document.createElement('p');
+      row.className = 'form-help';
+      row.textContent = `${provider.configured ? '✓ Terhubung' : '○ Belum login'} · ${provider.name || provider.id} (${provider.authType === 'oauth' ? 'OAuth' : 'API key'})`;
+      piAuthAccounts.appendChild(row);
     }
-    if (cpaCallbackUrl) cpaCallbackUrl.value = "";
-    setCpaOAuthStatus("Buka URL login provider di atas. Setelah login, callback akan diproses otomatis jika service dapat menerimanya; jika tidak, tempel URL callback lengkap di bawah.", "#facc15");
-    pollCpaOAuthStatus();
-    window.open(data.url, "_blank", "noopener");
+    if (!data.providers.length) piAuthAccounts.textContent = 'Tidak ada provider Pi yang mendukung login dari web.';
+    if (data.providers.some((p) => p.id === selected)) piAuthProvider.value = selected;
+    else if (data.providers.some((p) => p.id === 'openai-codex')) piAuthProvider.value = 'openai-codex';
+    if (data.login?.id && !activePiFlowId) {
+      renderPiFlow(data.login);
+      if (!['complete', 'error'].includes(data.login.state)) pollPiFlow();
+    }
   } catch (err) {
-    setCpaOAuthStatus(`❌ ${err.message}`, "#f87171");
+    piAuthAccounts.textContent = `Gagal memuat provider: ${err.message}`;
+  }
+}
+
+if (btnPiLogin) btnPiLogin.addEventListener('click', async () => {
+  btnPiLogin.disabled = true;
+  try {
+    const flow = await piAuthRequest('start', { provider: piAuthProvider.value });
+    piAuthAnswer.value = '';
+    renderPiFlow(flow);
+    if (!['complete', 'error'].includes(flow.state)) pollPiFlow();
+  } catch (err) {
+    showToast(`Login Pi gagal: ${err.message}`, 'error');
   } finally {
-    if (btnCpaLogin) btnCpaLogin.disabled = false;
-  }
-}
-
-async function submitCpaCallback() {
-  const redirectUrl = cpaCallbackUrl ? cpaCallbackUrl.value.trim() : "";
-  if (!redirectUrl) {
-    setCpaOAuthStatus("Tempel URL callback lengkap terlebih dahulu.", "#f87171");
-    return;
-  }
-  if (btnCpaSubmitCallback) btnCpaSubmitCallback.disabled = true;
-  setCpaOAuthStatus("Mengirim callback...", "#94a3b8");
-  try {
-    const res = await fetch("/api/cliproxy/oauth/callback", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        provider: cpaProvider ? cpaProvider.value : undefined,
-        redirectUrl,
-        state: cpaState || undefined,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || "Callback gagal");
-    setCpaOAuthStatus("Callback diterima, menunggu proses token...", "#facc15");
-    pollCpaOAuthStatus();
-  } catch (err) {
-    setCpaOAuthStatus(`❌ ${err.message}`, "#f87171");
-  } finally {
-    if (btnCpaSubmitCallback) btnCpaSubmitCallback.disabled = false;
-  }
-}
-
-async function deleteCpaProvider(provider) {
-  if (!provider || !confirm(`Hapus semua kredensial provider '${provider}' dari AIconnect? Tindakan ini permanen.`)) return;
-  try {
-    const res = await fetch("/api/cliproxy/providers/delete", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ provider }),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || "Gagal menghapus provider");
-    showToast(`Provider ${provider} dihapus (${data.deleted || 0} kredensial).`, "info");
-    if (data.modelSync) reportCpaModelSync(data.modelSync);
-    await loadCpaStatus();
-  } catch (err) {
-    showToast(`Gagal hapus provider: ${err.message}`, "error", 7000);
-  }
-}
-
-async function syncCpaModels() {
-  if (btnCpaSyncModels) btnCpaSyncModels.disabled = true;
-  try {
-    const res = await fetch("/api/cliproxy/sync-models", { method: "POST" });
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || data.modelSync?.message || "Sinkronisasi model gagal");
-    showToast(`Model AIconnect disinkronkan (${data.modelSync?.count || data.modelCount || 0}).`, "success");
-    await loadSettings();
-    await loadCpaStatus();
-  } catch (err) {
-    showToast(`Gagal sync model: ${err.message}`, "error", 7000);
-  } finally {
-    if (btnCpaSyncModels) btnCpaSyncModels.disabled = false;
-  }
-}
-
-if (btnCpaLogin) btnCpaLogin.addEventListener("click", startCpaLogin);
-if (btnCpaRefresh) btnCpaRefresh.addEventListener("click", loadCpaStatus);
-if (btnCpaSyncModels) btnCpaSyncModels.addEventListener("click", syncCpaModels);
-if (btnCpaSubmitCallback) btnCpaSubmitCallback.addEventListener("click", submitCpaCallback);
-loadCpaStatus();
-
-// ===== Modal: Kelola Kredensial AIconnect =====
-const btnManageCredentials = document.getElementById("btnManageCredentials");
-const credModal = document.getElementById("credModal");
-const credModalClose = document.getElementById("credModalClose");
-const credList = document.getElementById("credList");
-const credRefreshBtn = document.getElementById("credRefreshBtn");
-const credLoginBtn = document.getElementById("credLoginBtn");
-
-function openCredModal() {
-  if (!credModal) return;
-  credModal.classList.remove("hidden");
-  credModal.setAttribute("aria-hidden", "false");
-  loadCredentials();
-}
-
-function closeCredModal() {
-  if (!credModal) return;
-  credModal.classList.add("hidden");
-  credModal.setAttribute("aria-hidden", "true");
-}
-
-function credPills(c) {
-  const pills = [];
-  if (c.disabled) pills.push('<span class="cred-pill off">nonaktif</span>');
-  else if (c.cooling) pills.push('<span class="cred-pill warn">cooling</span>');
-  else pills.push('<span class="cred-pill ok">aktif</span>');
-
-  if (c.failed > 0) pills.push(`<span class="cred-pill warn">failed ${c.failed}</span>`);
-  if (c.inferenceVerified) pills.push('<span class="cred-pill ok">verified</span>');
-  if (c.provider) pills.push(`<span class="cred-pill info">${escapeHtml(c.provider)}</span>`);
-  return pills.join(" ");
-}
-
-function renderCredentials(credentials) {
-  if (!credList) return;
-  credList.innerHTML = "";
-
-  const list = Array.isArray(credentials) ? credentials : [];
-  if (!list.length) {
-    credList.innerHTML = '<div class="cred-empty">Belum ada kredensial. Klik "Login Baru" untuk menambahkan akun.</div>';
-    return;
-  }
-
-  for (const c of list) {
-    const item = document.createElement("div");
-    item.className = "cred-item" + (c.disabled ? " is-disabled" : "");
-
-    const main = document.createElement("div");
-    main.className = "cred-main";
-    main.innerHTML = `
-      <div class="cred-email">${escapeHtml(c.email || c.label || c.name)}</div>
-      <div class="cred-meta">${credPills(c)}</div>`;
-    item.appendChild(main);
-
-    const actions = document.createElement("div");
-    actions.className = "cred-actions";
-
-    const toggleBtn = document.createElement("button");
-    toggleBtn.type = "button";
-    toggleBtn.className = "cred-btn toggle";
-    toggleBtn.textContent = c.disabled ? "Aktifkan" : "Nonaktifkan";
-    toggleBtn.addEventListener("click", () => toggleCredential(c.name, !c.disabled));
-    actions.appendChild(toggleBtn);
-
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "cred-btn danger";
-    delBtn.textContent = "Hapus";
-    delBtn.addEventListener("click", () => deleteCredential(c.name, c.email || c.label || c.name));
-    actions.appendChild(delBtn);
-
-    item.appendChild(actions);
-    credList.appendChild(item);
-  }
-}
-
-async function loadCredentials() {
-  if (!credList) return;
-  try {
-    const res = await fetch("/api/cliproxy/credentials");
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || "Gagal memuat kredensial");
-    renderCredentials(data.credentials || []);
-  } catch (err) {
-    const message = err?.message || (typeof err === "string" ? err : JSON.stringify(err));
-    credList.innerHTML = `<div class="cred-empty" style="color:#f87171;">Gagal memuat: ${escapeHtml(message)}</div>`;
-  }
-}
-
-async function postCredential(path, body) {
-  const res = await fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.ok) throw new Error(data.error || "Aksi gagal");
-  if (Array.isArray(data.credentials)) renderCredentials(data.credentials);
-  reportCpaModelSync(data.modelSync);
-  return data;
-}
-
-async function toggleCredential(name, disabled) {
-  try {
-    await postCredential("/api/cliproxy/credentials/status", { name, disabled });
-    showToast(disabled ? "Kredensial dinonaktifkan." : "Kredensial diaktifkan.", "success");
-    loadCpaStatus();
-  } catch (err) {
-    showToast(`Gagal: ${err.message}`, "error");
-  }
-}
-
-async function deleteCredential(name, label) {
-  if (!confirm(`Hapus kredensial '${label || name}'? Tindakan ini permanen.`)) return;
-  try {
-    await postCredential("/api/cliproxy/credentials/delete", { name });
-    showToast("Kredensial dihapus.", "info");
-    loadCpaStatus();
-  } catch (err) {
-    showToast(`Gagal: ${err.message}`, "error");
-  }
-}
-
-async function refreshCredentials() {
-  if (credRefreshBtn) credRefreshBtn.disabled = true;
-  try {
-    await postCredential("/api/cliproxy/credentials/refresh", {});
-    showToast("Kredensial di-refresh.", "success");
-    loadCpaStatus();
-  } catch (err) {
-    showToast(`Gagal: ${err.message}`, "error");
-  } finally {
-    if (credRefreshBtn) credRefreshBtn.disabled = false;
-  }
-}
-
-if (btnManageCredentials) btnManageCredentials.addEventListener("click", openCredModal);
-if (credModalClose) credModalClose.addEventListener("click", closeCredModal);
-if (credRefreshBtn) credRefreshBtn.addEventListener("click", refreshCredentials);
-if (credLoginBtn) {
-  credLoginBtn.addEventListener("click", () => {
-    closeCredModal();
-    startCpaLogin();
-  });
-}
-if (credModal) {
-  credModal.addEventListener("click", (e) => {
-    if (e.target === credModal) closeCredModal();
-  });
-}
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && credModal && !credModal.classList.contains("hidden")) {
-    closeCredModal();
+    btnPiLogin.disabled = false;
   }
 });
-
-// Handler Get Model dari Pi
-if (btnGetPiModels) {
-  btnGetPiModels.addEventListener("click", async () => {
-    const baseUrl = piServerUrlInput ? piServerUrlInput.value : "";
-    const apiKey = piServerApiKeyInput ? piServerApiKeyInput.value.trim() : "";
-    if (!baseUrl.trim()) {
-      showToast("Harap masukkan link / URL server Pi terlebih dahulu!", "warning");
-      if (piServerUrlInput) piServerUrlInput.focus();
-      return;
-    }
-
-    const prevHtml = btnGetPiModels.innerHTML;
-    btnGetPiModels.disabled = true;
-    btnGetPiModels.innerHTML = `<span>⏳ Mengambil...</span>`;
-
-    try {
-      const res = await fetch("/api/models/sync-pi", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ baseUrl: baseUrl.trim(), apiKey }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || "Gagal mengambil model dari server Pi");
-      }
-
-      const models = data.models || [];
-      availableOptions.piModelCatalog = data.catalog || models;
-      renderModelCatalog(availableOptions.piModelCatalog);
-      const activeModel = data.activeModel || (models[0] ? models[0].id : "");
-
-      // Update URL field jika dinormalisasi
-      if (data.baseUrl && piServerUrlInput) {
-        piServerUrlInput.value = data.baseUrl;
-      }
-
-      // Update state
-      availableOptions.piModels = models;
-      if (!currentCustomModels) currentCustomModels = {};
-      currentCustomModels.piModels = models;
-      currentSettings.PI_MODEL = activeModel;
-      currentSettings.PI_SERVER_URL = data.baseUrl || baseUrl;
-
-      // Update Pi Model Select dropdown
-      if (piModelSelect) {
-        piModelSelect.innerHTML = "";
-        for (const m of models) {
-          const opt = document.createElement("option");
-          opt.value = m.id;
-          opt.textContent = `${m.name} [Pi Server]`;
-          if (m.id === activeModel) {
-            opt.selected = true;
-          }
-          piModelSelect.appendChild(opt);
-        }
-        piModelSelect.value = activeModel;
-      }
-
-      // Update badge model
-      badgeModel.textContent = activeModel || "openai/gpt-oss-120b";
-
-      // Re-render chips manager
-      renderAllowedModelsChips();
-
-      showToast(`🎉 Berhasil mengambil ${models.length} model dari Pi! Model aktif: ${activeModel}`, "success");
-    } catch (err) {
-      showToast(`Gagal: ${err.message}`, "error");
-    } finally {
-      btnGetPiModels.disabled = false;
-      btnGetPiModels.innerHTML = prevHtml;
-    }
-  });
-}
-
+if (btnPiRefresh) btnPiRefresh.addEventListener('click', loadPiAuthStatus);
+if (btnPiSubmit) btnPiSubmit.addEventListener('click', async () => {
+  if (!piAuthAnswer.value.trim()) return;
+  btnPiSubmit.disabled = true;
+  try {
+    const flow = await piAuthRequest('answer', { id: activePiFlowId, value: piAuthAnswer.value });
+    piAuthAnswer.value = '';
+    renderPiFlow(flow);
+  } catch (err) {
+    piAuthMessage.textContent = err.message;
+  } finally {
+    btnPiSubmit.disabled = false;
+  }
+});
+loadPiAuthStatus();
 
 btnReload.addEventListener("click", () => {
   loadSettings();
@@ -1415,12 +1072,10 @@ form.addEventListener("submit", async (e) => {
     CMD_MAX_TURNS: cmdMaxTurnsInput ? (cmdMaxTurnsInput.value.trim() || "300") : (currentSettings.CMD_MAX_TURNS || "300"),
     PI_MODEL: piModelSelect ? piModelSelect.value : (currentSettings.PI_MODEL || "openai/gpt-oss-120b"),
     PI_AUTO_SPECIALIST: piAutoSpecialistCheckbox ? (piAutoSpecialistCheckbox.checked ? "true" : "false") : "true",
-    PI_CODER_PROVIDER: piCoderProviderInput ? (piCoderProviderInput.value.trim() || "a2-codex") : "a2-codex",
-    PI_CODER_MODEL: piCoderModelInput ? (piCoderModelInput.value.trim() || "gemini-4-hydrogen-xhigh") : "gemini-4-hydrogen-xhigh",
-    PI_WRITER_PROVIDER: piWriterProviderInput ? (piWriterProviderInput.value.trim() || "a2-codex") : "a2-codex",
-    PI_WRITER_MODEL: piWriterModelInput ? (piWriterModelInput.value.trim() || "gemini-3-flash") : "gemini-3-flash",
-    PI_SERVER_API_KEY: piServerApiKeyInput ? piServerApiKeyInput.value.trim() : "",
-    PI_SERVER_URL: piServerUrlInput ? piServerUrlInput.value.trim() : "",
+    PI_CODER_PROVIDER: piCoderProviderInput ? (piCoderProviderInput.value.trim() || "openai-codex") : "openai-codex",
+    PI_CODER_MODEL: piCoderModelInput ? (piCoderModelInput.value.trim() || "gpt-5.6-luna") : "gpt-5.6-luna",
+    PI_WRITER_PROVIDER: piWriterProviderInput ? (piWriterProviderInput.value.trim() || "openai-codex") : "openai-codex",
+    PI_WRITER_MODEL: piWriterModelInput ? (piWriterModelInput.value.trim() || "gpt-5.6-luna") : "gpt-5.6-luna",
     scopeRole: scopeRoleCustomRadio?.checked ? "custom" : "auto",
     customFolders: customFoldersInput ? customFoldersInput.value.trim() : "",
     sandboxConfig: {

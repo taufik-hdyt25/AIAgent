@@ -2,6 +2,8 @@ import os from "node:os";
 import { runProcess } from "./cli-runner.js";
 import { createPiEventParser } from "./pi-event-parser.js";
 
+import { resolvePiCliTarget } from './model-catalog.js';
+
 const TIMEZONE = "Asia/Jakarta";
 let weeklyTimer = null;
 
@@ -32,8 +34,10 @@ function getMsUntilNextMonday9AM() {
 }
 
 export async function generateWeeklyContentBrief(bot = null) {
-  const provider = process.env.PI_WRITER_PROVIDER || "a2-codex";
-  const model = process.env.PI_WRITER_MODEL || "gemini-3-flash";
+  const { provider, model } = resolvePiCliTarget(
+    process.env.PI_WRITER_PROVIDER || process.env.PI_PROVIDER,
+    process.env.PI_WRITER_MODEL || process.env.PI_MODEL,
+  );
   console.log(`[SpecialistRouter] role=writer provider=${provider} model=${model}`);
 
   const parser = createPiEventParser();

@@ -132,10 +132,12 @@ function findDefaultBin(binName, unixDefaultRel = "") {
   return binName;
 }
 
+import { sanitizePiModelSelection } from '../services/model-catalog.js';
+
 export const BOT_TOKEN = process.env.BOT_TOKEN || "";
 export const PI_BIN = process.env.PI_BIN || findDefaultBin("pi", ".local/bin/pi");
 
-export const DEFAULT_PI_MODEL = process.env.PI_MODEL || "openai/gpt-oss-120b";
+export const DEFAULT_PI_MODEL = sanitizePiModelSelection(process.env.PI_MODEL);
 
 // TASK_TIMEOUT_MS = batas IDLE (tidak ada output sama sekali), bukan total durasi.
 // TASK_MAX_TIMEOUT_MS = batas maksimal total durasi tugas.

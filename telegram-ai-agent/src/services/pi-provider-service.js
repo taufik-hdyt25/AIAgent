@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, chmod } from 'node:fs/promises';
 import os from "node:os";
 import path from "node:path";
 
@@ -12,13 +12,6 @@ export function normalizePiProviderId(id) {
 
 export function getPiModelsPath() {
   return path.join(os.homedir(), ".pi", "agent", "models.json");
-}
-
-function maskKey(key) {
-  if (!key) return "";
-  const str = String(key);
-  if (str.length <= 8) return "••••";
-  return `${str.slice(0, 4)}••••${str.slice(-4)}`;
 }
 
 export async function loadPiProviders() {
@@ -42,6 +35,7 @@ async function writePiProviders(providers) {
     providers,
   };
   await writeFile(file, JSON.stringify(content, null, 2) + "\n", { mode: 0o600 });
+  await chmod(file, 0o600);
 }
 
 function normalizeModels(models) {
@@ -62,14 +56,13 @@ function normalizeModels(models) {
 
 export async function listPiProviders() {
   const providers = await loadPiProviders();
-  const defaultProvider = process.env.PI_PROVIDER || "local-pi";
+  const defaultProvider = process.env.PI_PROVIDER || 'openai-codex';
   return Object.entries(providers).map(([id, cfg]) => ({
     id,
     name: cfg?.name || id,
     baseUrl: cfg?.baseUrl || "",
     api: cfg?.api || "openai-completions",
     hasApiKey: Boolean(cfg?.apiKey),
-    apiKeyMasked: maskKey(cfg?.apiKey),
     models: Array.isArray(cfg?.models) ? cfg.models : [],
     isDefault: id === defaultProvider,
   }));

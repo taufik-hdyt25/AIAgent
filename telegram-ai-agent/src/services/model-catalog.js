@@ -1,37 +1,44 @@
-// The gateway owns routing; keep its provider-qualified IDs intact end to end.
-export function getGatewayBaseUrl() {
-  return (process.env.AICONNECT_URL || process.env.CLIPROXY_URL || "http://127.0.0.1:3013").replace(/\/+$/, "");
-}
+export const DEFAULT_NATIVE_PI_MODEL = 'openai-codex/gpt-5.6-luna';
 
-export function unifiedModelUrl(baseUrl) {
+export function isLegacyGatewayProvider(id, baseUrl = '') {
+  if (['aiconnect', 'a2-codex', 'cliproxy', 'local-pi'].includes(String(id || '').toLowerCase())) return true;
   try {
     const url = new URL(baseUrl);
-    const gateway = new URL(getGatewayBaseUrl());
-    if (!process.env.AICONNECT_URL && gateway.port !== "3013") return baseUrl;
-    if (url.origin !== gateway.origin) return baseUrl;
-    const root = gateway.pathname.replace(/\/+$/, "");
-    const relative = url.pathname.slice(root.length);
-    if (!url.pathname.startsWith(root) || !/^\/(?:v1|auto(?:\/v1)?|gemini-antigravity(?:\/v1)?|openai-codex(?:-oauth)?(?:\/v1)?)?\/?$/.test(relative)) return baseUrl;
-    return `${gateway.origin}${root}/auto/v1`;
+    const legacyUrl = process.env.AICONNECT_URL || '';
+    return ['3013', '8317'].includes(url.port) || /\/pi-api(?:\/|$)/i.test(url.pathname)
+      || Boolean(legacyUrl && url.origin === new URL(legacyUrl).origin);
   } catch {
-    return baseUrl;
+    return false;
   }
 }
 
-export const modelId = (model) => typeof model === "string" ? model : model?.id || "";
+export function sanitizePiModelSelection(model) {
+  const id = String(model || '').trim();
+  const provider = id.split('/')[0];
+  return !id || isLegacyGatewayProvider(provider) || /^(?:openai-codex-oauth|gemini-antigravity):/.test(id)
+    ? DEFAULT_NATIVE_PI_MODEL : id;
+}
+
+export function resolvePiCliTarget(provider, model) {
+  if (isLegacyGatewayProvider(provider)) return { provider: 'openai-codex', model: 'gpt-5.6-luna' };
+  const selected = sanitizePiModelSelection(model);
+  const slash = selected.indexOf('/');
+  if (slash > 0) return { provider: selected.slice(0, slash), model: selected.slice(slash + 1) };
+  return { provider: provider || 'openai-codex', model: selected };
+}
+
+export const modelId = (model) => typeof model === 'string' ? model : model?.id || '';
 
 export function hasCustomSelection(custom, providerId, previousCatalog = []) {
   if (custom?.piProvider !== providerId || !Array.isArray(custom.piModels)) return false;
-  if (custom.piModelSelection) return custom.piModelSelection === "custom";
-  // Migrate legacy lists: an exact catalog snapshot meant 'show all'.
-  const ids = (list) => list.map(modelId).sort().join("\n");
+  if (custom.piModelSelection) return custom.piModelSelection === 'custom';
+  const ids = (list) => list.map(modelId).sort().join('\n');
   return ids(custom.piModels) !== ids(previousCatalog);
 }
 
 export function resolveCatalogId(id, catalog) {
   if (catalog.some((m) => modelId(m) === id)) return id;
-  // Old single-provider configurations used IDs without gateway prefixes.
-  if (id && !id.includes(":")) {
+  if (id && !id.includes(':')) {
     const matches = catalog.filter((m) => modelId(m).endsWith(`:${id}`));
     if (matches.length === 1) return modelId(matches[0]);
   }

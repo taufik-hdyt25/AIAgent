@@ -1,3 +1,5 @@
+import { isLegacyGatewayProvider, sanitizePiModelSelection } from './model-catalog.js';
+
 const WRITER_RE = /\b(caption|copywriting|artikel|blog|seo|konten|promosi|promo|iklan|marketing|play\s*store|deskripsi\s*(app|aplikasi|produk)?|release\s*notes|headline|hashtag|ide\s*(topik|konten)|judul|script\s*video|terjemah|translate|storytelling|tagline|slogan)\b/gi;
 const CODER_RE = /\b(code|kode|coding|bug|error|fix|perbaiki|debug|build|compile|deploy|server|vps|nginx|pm2|systemd|docker|sql|postgres|psql|prisma|git|commit|push|pull|rebase|api|endpoint|kotlin|gradle|android|apk|aab|next\.?js|react|typescript|javascript|node|python|bash|shell|log|ssh|port|crash|exception|401|404|500|502|503|oom|heap)\b/gi;
 
@@ -8,19 +10,22 @@ function countMatches(text, regex) {
 
 export function resolveSpecialist({ userMessage = "", targetProject = null, modelOverride = null, selectedModel = null } = {}) {
   const enabled = process.env.PI_AUTO_SPECIALIST !== "false";
-  const coderProvider = process.env.PI_CODER_PROVIDER || process.env.PI_PROVIDER || "a2-codex";
-  const coderModel = process.env.PI_CODER_MODEL || process.env.PI_MODEL || "gemini-4-hydrogen-xhigh";
-  const writerProvider = process.env.PI_WRITER_PROVIDER || "a2-codex";
-  const writerModel = process.env.PI_WRITER_MODEL || "gemini-3-flash";
-  // A manual selection belongs to the active provider's catalog. Preserve its
-  // qualified ID; the gateway, not the specialist's label, owns upstream routing.
-  const selectedProvider = process.env.PI_PROVIDER || coderProvider;
+  const defaultModel = sanitizePiModelSelection(process.env.PI_MODEL);
+  const rawProvider = process.env.PI_PROVIDER || 'openai-codex';
+  const activeProvider = isLegacyGatewayProvider(rawProvider) ? 'openai-codex' : rawProvider;
+  const coderProvider = isLegacyGatewayProvider(process.env.PI_CODER_PROVIDER) ? activeProvider : (process.env.PI_CODER_PROVIDER || activeProvider);
+  const writerProvider = isLegacyGatewayProvider(process.env.PI_WRITER_PROVIDER) ? activeProvider : (process.env.PI_WRITER_PROVIDER || activeProvider);
+  const coderModel = isLegacyGatewayProvider(process.env.PI_CODER_PROVIDER || rawProvider) ? defaultModel : sanitizePiModelSelection(process.env.PI_CODER_MODEL || defaultModel);
+  const writerModel = isLegacyGatewayProvider(process.env.PI_WRITER_PROVIDER || rawProvider) ? defaultModel : sanitizePiModelSelection(process.env.PI_WRITER_MODEL || defaultModel);
+  const selectedProvider = activeProvider;
+  const manualModel = selectedModel ? sanitizePiModelSelection(selectedModel) : null;
+  const override = modelOverride ? sanitizePiModelSelection(modelOverride) : null;
 
-  if (!enabled || modelOverride) {
+  if (!enabled || override) {
     return {
-      role: "default",
-      provider: process.env.PI_PROVIDER || coderProvider,
-      model: modelOverride || selectedModel || process.env.PI_MODEL || coderModel,
+      role: 'default',
+      provider: activeProvider,
+      model: override || manualModel || defaultModel,
       systemHint: "",
     };
   }
@@ -33,7 +38,7 @@ export function resolveSpecialist({ userMessage = "", targetProject = null, mode
     return {
       role: "writer",
       provider: selectedModel ? selectedProvider : writerProvider,
-      model: selectedModel || writerModel,
+      model: manualModel || writerModel,
       systemHint:
         "[Specialist Mode: Content & Marketing Writer] Fokus pada copywriting, SEO, caption, dan komunikasi natural berbahasa Indonesia. Jangan mengubah file kode kecuali diminta.",
     };
@@ -43,7 +48,7 @@ export function resolveSpecialist({ userMessage = "", targetProject = null, mode
     return {
       role: "coder",
       provider: selectedModel ? selectedProvider : coderProvider,
-      model: selectedModel || coderModel,
+      model: manualModel || coderModel,
       systemHint: "",
     };
   }
@@ -51,7 +56,7 @@ export function resolveSpecialist({ userMessage = "", targetProject = null, mode
   return {
     role: "coder",
     provider: selectedModel ? selectedProvider : coderProvider,
-    model: selectedModel || coderModel,
+    model: manualModel || coderModel,
     systemHint: "",
   };
 }

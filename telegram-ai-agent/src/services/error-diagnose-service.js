@@ -5,14 +5,18 @@ import { execSync } from "node:child_process";
 import { runProcess } from "./cli-runner.js";
 import { createPiEventParser } from "./pi-event-parser.js";
 
+import { resolvePiCliTarget } from './model-catalog.js';
+
 const CRITICAL_PM2 = new Set(["th-studio", "artosku", "thquiz-admin", "folio-pdf-studio", "shopee-caption-ai"]);
 const COOLDOWN_MS = 30 * 60 * 1000;
 const lastAlertAt = new Map();
 let diagnoseTimer = null;
 
 async function diagnoseWithCoder(title, logSnippet) {
-  const provider = process.env.PI_CODER_PROVIDER || "a2-codex";
-  const model = process.env.PI_CODER_MODEL || "gemini-4-hydrogen-xhigh";
+  const { provider, model } = resolvePiCliTarget(
+    process.env.PI_CODER_PROVIDER || process.env.PI_PROVIDER,
+    process.env.PI_CODER_MODEL || process.env.PI_MODEL,
+  );
   console.log(`[SpecialistRouter] role=coder provider=${provider} model=${model}`);
   const parser = createPiEventParser();
   const prompt = `Diagnosa singkat (maks 4 poin) penyebab error pada "${title}" dan langkah perbaikannya dari log berikut:\n\n${logSnippet}`;

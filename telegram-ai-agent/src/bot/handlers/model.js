@@ -19,12 +19,14 @@ export function registerModelHandlers(bot) {
         (m) => m.id.toLowerCase() === arg.toLowerCase() ||
           m.modelId?.toLowerCase() === arg.toLowerCase()
       );
-      // Simpan selalu provider/model agar Pi tidak menebak provider.
-      const chosenId = matched ? matched.id : arg.includes("/") ? arg : arg;
-
+      if (!matched) {
+        await ctx.reply('Model tidak ada di katalog Pi. Gunakan /model untuk melihat pilihan.');
+        return;
+      }
+      const chosenId = matched.id;
       await setUserPiModel(userId, chosenId);
 
-      const modelName = matched ? matched.name : chosenId;
+      const modelName = matched.name;
       await ctx.reply(
         `✅ Model untuk *${ENGINE_LABEL}* berhasil diubah ke: *${modelName}*\nID: \`${chosenId}\``,
         { parse_mode: "Markdown" }
@@ -49,7 +51,7 @@ export function registerModelHandlers(bot) {
         ? `\n_Menampilkan 30 dari ${modelList.length} model. Ketik /model <id> untuk memilih model lainnya._\n`
         : "";
 
-    const activeProvider = modelList.find((m) => m.id === currentModel || m.modelId === currentModel)?.provider || process.env.PI_PROVIDER || "local-pi";
+    const activeProvider = modelList.find((m) => m.id === currentModel || m.modelId === currentModel)?.provider || 'openai-codex';
 
     await ctx.reply(
       `🤖 *Pilihan Model AI*\n\n` +
@@ -71,8 +73,12 @@ export function registerModelHandlers(bot) {
     const modelList = await getAllPiProviderModels();
 
     const matched = modelList.find((m) => m.id === modelId || m.modelId === modelId);
-    const chosenId = matched ? matched.id : modelId;
-    const chosenName = matched ? matched.name : modelId;
+    if (!matched) {
+      await ctx.answerCallbackQuery({ text: 'Model tidak ada di katalog Pi.' });
+      return;
+    }
+    const chosenId = matched.id;
+    const chosenName = matched.name;
 
     await setUserPiModel(userId, chosenId);
 
@@ -91,7 +97,7 @@ export function registerModelHandlers(bot) {
       await ctx.editMessageText(
         `🤖 *Pilihan Model AI*\n\n` +
           `⚙️ Engine aktif: *${ENGINE_LABEL}*\n` +
-          `🔌 Provider model aktif: \`${modelList.find((m) => m.id === chosenId || m.modelId === chosenId)?.provider || process.env.PI_PROVIDER || "local-pi"}\`\n` +
+          `🔌 Provider model aktif: \`${modelList.find((m) => m.id === chosenId || m.modelId === chosenId)?.provider || 'openai-codex'}\`\n` +
           `✅ Model aktif sekarang:\n👉 *${chosenName}* (\`${chosenId}\`)\n\n` +
           `Silakan klik tombol di bawah jika ingin mengganti ke model lain:`,
         {

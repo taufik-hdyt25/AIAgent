@@ -5,6 +5,8 @@ import { promisify } from "node:util";
 import { PROJECTS_DIR, DATA_DIR, PI_BIN, DEFAULT_PI_MODEL, TIMEOUT_MS, MAX_TIMEOUT_MS } from "../config/env.js";
 import { runProcess, isProjectBusy } from "./cli-runner.js";
 
+import { resolvePiCliTarget } from './model-catalog.js';
+
 const execFileAsync = promisify(execFile);
 const AUDIT_FILE = path.join(DATA_DIR, "project-update-history.json");
 const MAX_HISTORY = 30;
@@ -93,7 +95,8 @@ TUGAS WAJIB:
 `.trim();
   const args = ["--mode", "json", "-p", prompt, "--approve"];
   const activeModel = model || process.env.PI_MODEL || DEFAULT_PI_MODEL;
-  if (activeModel) args.unshift("--provider", process.env.PI_PROVIDER || "local-pi", "--model", activeModel);
+  const target = resolvePiCliTarget(process.env.PI_PROVIDER, activeModel);
+  args.unshift('--provider', target.provider, '--model', target.model);
   const result = await runProcess({
     command: process.env.PI_BIN || PI_BIN || "pi",
     args,

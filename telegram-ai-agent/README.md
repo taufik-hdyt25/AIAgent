@@ -5,18 +5,18 @@
 <h1 align="center">⚡ TH Agent</h1>
 
 <p align="center">
-  <strong>Autonomous AI Coding Assistant & Server Automation powered by Pi CLI, CLIProxyAPI & Telegram</strong>
+  <strong>Autonomous AI Coding Assistant & Server Automation powered by Pi & Telegram</strong>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Node.js-v26-68a063?style=flat-square&logo=node.js" alt="Node.js 26" />
-  <img src="https://img.shields.io/badge/Engine-Pi%20CLI%20%7C%20CLIProxyAPI-8b5cf6?style=flat-square" alt="AI Engines" />
+  <img src="https://img.shields.io/badge/Engine-Pi%20CLI-8b5cf6?style=flat-square" alt="AI Engines" />
   <img src="https://img.shields.io/badge/Platform-Telegram%20Bot-229ED9?style=flat-square&logo=telegram" alt="Telegram" />
 </p>
 
 ---
 
-**TH Agent** adalah asisten AI coding & server automation cerdas berbasis Node.js & grammY yang mengontrol Pi Coding Agent (`pi`) melalui endpoint CLIProxyAPI / OpenAI-compatible, memungkinkan Anda mendelegasikan tugas coding langsung dari chat Telegram ke repository di server/VPS.
+**TH Agent** adalah asisten AI coding & server automation cerdas berbasis Node.js & grammY yang menjalankan Pi Coding Agent (`pi`) memakai login dan katalog model bawaan Pi, memungkinkan Anda mendelegasikan tugas coding langsung dari chat Telegram ke repository di server/VPS.
 
 ---
 
@@ -25,29 +25,24 @@
 - **Web UI Settings Control Panel:** Dashboard web modern di `http://localhost:3030` untuk mengatur `BOT_TOKEN`, `ALLOWED_TELEGRAM_IDS`, pilihan default model AI, dan menguji token secara instan tanpa mengedit file secara manual.
 - **Otorisasi Ketat:** Hanya Telegram User ID yang terdaftar dalam `ALLOWED_TELEGRAM_IDS` yang dapat berinteraksi dengan bot.
 - **Isolasi Branch Git:** Setiap tugas coding dieksekusi di branch terpisah (`agent/task-<timestamp>`), menjaga branch utama tetap bersih.
-- **Pembersihan Lingkungan (Environment Sanitization):** Token bot Telegram dan secret tidak pernah diteruskan ke subprocess agent.
+- **Kredensial Pi:** Login provider disimpan di `~/.pi/agent/auth.json` pada server; Web Settings hanya menerima status, bukan token.
 - **Manajemen Proses Aman:** Menjalankan `pi` dengan Process Group (`detached: true`) sehingga pembatalan (`/cancel`) atau timeout mematikan seluruh pohon proses (termasuk compiler, linter, atau subprocess lainnya).
 - **Penanganan Otomatis `projects.json`:** Dibuat otomatis jika belum ada.
 
 ---
 
-## ⚙️ Arsitektur Engine: Pi CLI + CLIProxyAPI
+## ⚙️ Engine Pi dan Login Provider
 
-Bot hanya memakai **Pi Coding Agent CLI (`pi`)** sebagai engine agent. Pi CLI yang melakukan tool-calling (baca/tulis file, terminal, git), lalu mengirim request model ke endpoint **OpenAI-compatible** yang ditunjuk `PI_SERVER_URL`.
+TH Agent menjalankan **Pi Coding Agent CLI (`pi`)** dengan model default `openai-codex/gpt-5.6-luna`. Masuk lewat **Web Settings → Login Provider Pi** (memerlukan `WEB_AUTH_PASS`) atau lewat `pi login` pada server. Pi menyimpan OAuth/API key di `~/.pi/agent/auth.json`; browser hanya menerima status dan tautan login. Dropdown Web Settings dan perintah Telegram `/model` memakai katalog Pi. Profil OpenAI-compatible custom dapat dibuat terpisah dari Web Settings.
 
-Rekomendasi: jalankan **CLIProxyAPI** di host (default `http://127.0.0.1:8317/v1`) sebagai gateway ke Gemini/Claude/Codex. Pi CLI otomatis ditambahkan flag `--approve` agar dapat menjalankan tool tanpa prompt interaktif.
-
-Set di `.env`:
 ```dotenv
-PI_SERVER_URL=http://127.0.0.1:8317/v1
-PI_SERVER_API_KEY=
-# Jika bot berjalan di Docker dan CLIProxyAPI di host:
-# PI_SERVER_URL=http://host.docker.internal:8317/v1
+PI_PROVIDER=openai-codex
+PI_MODEL=openai-codex/gpt-5.6-luna
 ```
 
-Login provider (Gemini/Claude/Codex) dilakukan di CLIProxyAPI, bukan di bot.
+Jalankan Pi CLI dari proses bot dengan stdin tertutup. Contoh untuk uji manual lewat SSH: `ssh -n vps-th 'pi -p --provider openai-codex --model gpt-5.6-luna "Reply OK" </dev/null'`. Pi CLI membaca stdin piped sampai EOF sebelum memproses prompt.
 
----
+Container AI Connect dan `/pi-api/` yang dipakai layanan lain **tidak** dihapus, tetapi TH Agent tidak lagi memakai login, katalog, atau rute gateway tersebut.
 
 ---
 
@@ -114,7 +109,7 @@ bash scripts/setup-pi-autostart.sh
 ### 1. Prasyarat
 - Node.js v20+ atau v22+
 - Git
-- Pi Coding Agent CLI (`pi`) terpasang (`pi --version`) dan `PI_SERVER_URL` mengarah ke endpoint CLIProxyAPI / OpenAI-compatible yang valid
+- Pi Coding Agent CLI (`pi`) terpasang (`pi --version`); provider yang dipakai harus sudah login di Pi
 
 ### 2. Setup Project
 ```bash
@@ -132,11 +127,13 @@ Edit file `.env` dan isi token Anda:
 ```dotenv
 BOT_TOKEN=123456789:ABCdefGHIjklMNOpqrSTUvwxyz
 ALLOWED_TELEGRAM_IDS=987654321
-PI_SERVER_URL=http://127.0.0.1:8317/v1  # Endpoint CLIProxyAPI / OpenAI-compatible
-WEB_HOST=0.0.0.0                        # 127.0.0.1 untuk Mac lokal, 0.0.0.0 untuk VPS
+PI_PROVIDER=openai-codex
+PI_MODEL=openai-codex/gpt-5.6-luna
+WEB_AUTH_PASS=atur-password-admin-di-server
+WEB_HOST=0.0.0.0  # 127.0.0.1 untuk Mac lokal, 0.0.0.0 untuk VPS
 ```
 
-> Installer `install.sh` mengisi otomatis `WEB_HOST` dan memasang **CLIProxyAPI di mesin yang sama** (Mac lokal → Mac, VPS → VPS), termasuk `CLIPROXY_URL`, `CLIPROXY_MGMT_KEY`, `CLIPROXY_CLIENT_KEY`, dan service 24/7-nya.
+> Installer lama mungkin masih memasang gateway AI Connect untuk layanan lain. TH Agent tidak memakai variabel atau kredensial gateway tersebut.
 
 ### 3. Daftarkan Project
 Anda bisa menambahkan project secara manual di `data/projects.json`:

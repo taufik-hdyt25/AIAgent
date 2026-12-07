@@ -542,9 +542,9 @@
         ctx.fillText("TIM & AUTOMATION", 1404, 218);
 
         const items = [
-          ["CEO Router", "Auto-Router Gateway", "#38bdf8"],
-          ["Agent Coder", meta.agents?.coder?.model || "gemini-4-hydrogen-xhigh", "#60a5fa"],
-          ["Agent Writer", meta.agents?.writer?.model || "gemini-3-flash", "#f472b6"],
+          ['CEO Router', 'Auto-Router Pi', '#38bdf8'],
+          ['Agent Coder', meta.agents?.coder?.model || 'gpt-5.6-luna', '#60a5fa'],
+          ['Agent Writer', meta.agents?.writer?.model || 'gpt-5.6-luna', '#f472b6'],
           ["Server Sentry", "Monitor 5m + Auto-Diagnose", "#34d399"],
           ["TH Blog & Promo", "Blog 15m • Release 10m", "#facc15"],
           ["Briefing & Backup", "08:00 WIB • Backup 02:00", "#a78bfa"],
@@ -1012,9 +1012,9 @@
     ownerLabel.addEventListener("click", () => selectAgent("owner"));
     labelsRoot.appendChild(ownerLabel);
 
-    createAgentStation({ id: "ceo", shortName: "TH Agent (CEO)", roleTitle: "TH Agent (CEO)", colorHex: 0x38bdf8, pos: [0, 0, -1.2], modelLabel: "Auto-Router Gateway" });
-    createAgentStation({ id: "coder", shortName: "💻 Coder", roleTitle: "Agent Coder", colorHex: 0x60a5fa, pos: [-4.8, 0, 1.2], modelLabel: "a2-codex/gemini-4-hydrogen-xhigh" });
-    createAgentStation({ id: "writer", shortName: "✍️ Writer", roleTitle: "Agent Writer", colorHex: 0xf472b6, pos: [4.8, 0, 1.2], modelLabel: "a2-codex/gemini-3-flash" });
+    createAgentStation({ id: "ceo", shortName: "TH Agent (CEO)", roleTitle: "TH Agent (CEO)", colorHex: 0x38bdf8, pos: [0, 0, -1.2], modelLabel: "Auto-Router Pi" });
+    createAgentStation({ id: "coder", shortName: "💻 Coder", roleTitle: "Agent Coder", colorHex: 0x60a5fa, pos: [-4.8, 0, 1.2], modelLabel: "openai-codex/gpt-5.6-luna" });
+    createAgentStation({ id: "writer", shortName: "✍️ Writer", roleTitle: "Agent Writer", colorHex: 0xf472b6, pos: [4.8, 0, 1.2], modelLabel: "openai-codex/gpt-5.6-luna" });
     createAgentStation({ id: "sentry", shortName: "🛡️ Sentry", roleTitle: "Server Sentry", colorHex: 0x34d399, pos: [0, 0, -5.2], modelLabel: "Proactive Monitor (5m)" });
 
     // Energy packets & expanding pulse rings for Telegram + CEO delegation

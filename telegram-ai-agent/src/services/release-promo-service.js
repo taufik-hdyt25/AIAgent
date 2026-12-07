@@ -4,6 +4,8 @@ import os from "node:os";
 import { runProcess } from "./cli-runner.js";
 import { createPiEventParser } from "./pi-event-parser.js";
 
+import { resolvePiCliTarget } from './model-catalog.js';
+
 const STATE_FILE = path.join(os.homedir(), ".th-agent", "data", "release-promo-state.json");
 let watcherTimer = null;
 
@@ -35,10 +37,14 @@ async function runPiOneShot({ provider, model, prompt }) {
 }
 
 export async function runReleasePromoPipeline({ repoName, commitsText, bot = null }) {
-  const coderProvider = process.env.PI_CODER_PROVIDER || "a2-codex";
-  const coderModel = process.env.PI_CODER_MODEL || "gemini-4-hydrogen-xhigh";
-  const writerProvider = process.env.PI_WRITER_PROVIDER || "a2-codex";
-  const writerModel = process.env.PI_WRITER_MODEL || "gemini-3-flash";
+  const { provider: coderProvider, model: coderModel } = resolvePiCliTarget(
+    process.env.PI_CODER_PROVIDER || process.env.PI_PROVIDER,
+    process.env.PI_CODER_MODEL || process.env.PI_MODEL,
+  );
+  const { provider: writerProvider, model: writerModel } = resolvePiCliTarget(
+    process.env.PI_WRITER_PROVIDER || process.env.PI_PROVIDER,
+    process.env.PI_WRITER_MODEL || process.env.PI_MODEL,
+  );
 
   console.log(`[SpecialistRouter] role=coder provider=${coderProvider} model=${coderModel}`);
   const summary = await runPiOneShot({

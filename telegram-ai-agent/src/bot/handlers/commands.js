@@ -3,11 +3,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { UPLOADS_DIR, MAX_OUTPUT, PROJECTS_DIR, IS_PI } from "../../config/env.js";
-import {
-  AVAILABLE_PI_MODELS,
-  fetchRemoteModels,
-  normalizePiUrl,
-} from "../../config/models.js";
+import { AVAILABLE_PI_MODELS } from '../../config/models.js';
 import {
   getUserPiModel,
   setUserPiModel,
@@ -19,9 +15,7 @@ import {
 import {
   readEnvFile,
   updateEnvFile,
-  maskSecret,
 } from "../../services/env-service.js";
-import { syncPiModelDirectly } from "../../services/pi-service.js";
 import {
   buildConversationKey,
   getActiveTask,
@@ -131,7 +125,6 @@ import {
   saveNotionConfig,
 } from "../../services/notion-service.js";
 import { getUsageReport } from "../../services/usage-service.js";
-import { getCpaUsage } from "../../services/cliproxy-service.js";
 import { checkNotionTasks } from "../../services/notion-watcher.js";
 
 function currentEngine() {
@@ -153,46 +146,11 @@ function engineKeyboard() {
     .text(`${cur === "commandcode" ? "🔘 " : "⚪ "}Command Code CLI (cmd)`, "set_engine:commandcode");
 }
 
-function formatAiconnectUsage(aiconnect) {
-  let text = "\n🔌 *AIconnect / Provider Quota:*\n";
-  if (!aiconnect?.available) {
-    text += `• Status: ⚠️ belum tersedia${aiconnect?.error ? `\n• Detail: ${aiconnect.error}` : ""}\n`;
-    text += "• Usage lokal bot tetap dicatat; sisa quota asli membutuhkan endpoint usage AIconnect yang terautentikasi.\n";
-    return text;
-  }
-
-  const providers = aiconnect.providers || aiconnect.data?.providers || {};
-  const entries = Array.isArray(providers)
-    ? providers.map((item, index) => [item.provider || item.name || `Provider ${index + 1}`, item])
-    : Object.entries(providers);
-  if (!entries.length) return `${text}• Data quota kosong dari AIconnect.\n`;
-
-  for (const [name, value] of entries.slice(0, 20)) {
-    const summary = value?.summary || value?.total || value;
-    const used = summary?.used ?? summary?.usedTokens ?? summary?.usedCount;
-    const limit = summary?.limit ?? summary?.quota ?? summary?.total;
-    const remaining = summary?.remaining ?? summary?.remainingTokens ?? summary?.remainingCount;
-    const reset = summary?.resetAt || summary?.reset_at;
-    const details = [];
-    if (used !== undefined) details.push(`terpakai ${used}`);
-    if (limit !== undefined) details.push(`limit ${limit}`);
-    if (remaining !== undefined) details.push(`sisa ${remaining}`);
-    if (reset) details.push(`reset ${reset}`);
-    text += `• *${name}*: ${details.join(" · ") || "data tersedia, format quota tidak dikenali"}\n`;
-  }
-  return text;
-}
-
 export async function sendUsageResponse(ctx) {
   const userId = ctx.from?.id;
-  const activeModel = (userId ? await getUserPiModel(userId) : null) || "default";
-
-  const [report, aiconnect] = await Promise.all([
-    getUsageReport({ activeModel }),
-    getCpaUsage().catch((error) => ({ available: false, error: error.message })),
-  ]);
-  const fullReport = `${report}${formatAiconnectUsage(aiconnect)}`;
-  await ctx.reply(fullReport, { parse_mode: "Markdown" }).catch(() => ctx.reply(fullReport));
+  const activeModel = (userId ? await getUserPiModel(userId) : null) || 'default';
+  const report = await getUsageReport({ activeModel });
+  await ctx.reply(report, { parse_mode: 'Markdown' }).catch(() => ctx.reply(report));
 }
 
 export function registerBasicCommands(bot) {
@@ -2288,340 +2246,12 @@ export function registerBasicCommands(bot) {
     }
   });
 
-  // /setpi [API_KEY] atau /setpi [BASE_URL] [API_KEY]
-  bot.command(["setpi", "pi", "setupi"], async (ctx) => {
-    const rawArgs = ctx.match?.trim();
-    const userId = ctx.from?.id;
-
-    if (!rawArgs) {
-      const currentUrl = process.env.PI_SERVER_URL || "";
-      const hasKey = Boolean(process.env.PI_SERVER_API_KEY);
-      const maskedKey = maskSecret(process.env.PI_SERVER_API_KEY);
-      const currentModel = await getUserPiModel(userId);
-
-      await ctx.reply(
-        `🍓 *Setup Model Pi (Inflection 3 AI)*\n` +
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-        `Model Pi (Inflection 3) dapat digunakan melalui penyedia API OpenAI-compatible seperti *OpenRouter* atau endpoint kustom.\n\n` +
-        `📌 *Status Saat Ini:*\n` +
-        `• Model: \`${currentModel}\`\n` +
-        `• Base URL: \`${currentUrl}\`\n` +
-        `• API Key: ${hasKey ? "`" + maskedKey + "` ✅" : "⚠️ _Belum diatur_"}\n\n` +
-        `🚀 *Cara Praktis 1-Langkah (via OpenRouter):*\n` +
-        `Cukup kirim API Key OpenRouter kamu:\n` +
-        `👉 \`/setpi sk-or-v1-xxxxxxxxxxxx\`\n\n` +
-        `_Bot akan otomatis mengatur Base URL ke OpenRouter, memasang API Key, mengaktifkan engine Pi, dan memilih model Inflection 3 Pi!_\n\n` +
-        `🌐 *Atau dengan Custom URL:*\n` +
-        `👉 \`/setpi <URL_API> <API_KEY>\`\n` +
-        `Contoh:\n` +
-        `\`/setpi https://openrouter.ai/api/v1 sk-or-v1-xxxx\`\n\n` +
-        `🛠️ *Perintah Terpisah:*\n` +
-        `• \`/seturl <URL>\` - Mengubah Base URL saja\n` +
-        `• \`/setkey <KEY>\` - Mengubah API Key saja\n` +
-        `• \`/pisandbox on\` - Kunci eksekusi ke projects/intiva\n` +
-        `• Web Dashboard: \`http://localhost:${process.env.WEB_PORT || 3030}\``,
-        { parse_mode: "Markdown" }
-      );
-      return;
-    }
-
-    const parts = rawArgs.split(/\s+/);
-
-    // Cek jika pengguna memasukkan link dari Pi langsung: /pi <LINK_PI>
-    const isUrlArg =
-      parts[0].startsWith("http://") ||
-      parts[0].startsWith("https://") ||
-      parts[0].includes("://") ||
-      parts[0].includes(":") ||
-      parts[0].includes("/") ||
-      /^(\d{1,3}\.){3}\d{1,3}/.test(parts[0]) ||
-      parts[0].includes("localhost");
-
-    if (parts.length === 1 && isUrlArg) {
-      const targetUrl = normalizePiUrl(parts[0]);
-      const res = await syncPiModelDirectly(targetUrl, process.env.PI_SERVER_API_KEY || "", userId);
-      if (!res.ok) {
-        await ctx.reply(
-          `❌ *Gagal mengambil model dari server Pi:*\n${res.error}\n\n` +
-          `Server: \`${targetUrl}\`\n` +
-          `💡 _Pastikan server Pi aktif dan port/path API sudah benar._`,
-          { parse_mode: "Markdown" }
-        );
-        return;
-      }
-
-      const modelListStr = res.allModels
-        .slice(0, 15)
-        .map((m) => `• \`${m.id}\`${m.id === res.activeModel ? " *(Sedang Dipakai ✅)*" : ""}`)
-        .join("\n");
-
-      await ctx.reply(
-        `🎉 *Setup Server Pi Berhasil!*\n` +
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-        `✅ *Engine Aktif:* \`Pi Coding Agent CLI (pi)\`\n` +
-        `✅ *Link Server Pi:* \`${res.serverUrl}\`\n` +
-        `✅ *Model Terpilih:* \`${res.activeModel}\`\n\n` +
-        `📋 *Daftar Model Ditemukan (${res.allModels.length}):*\n` +
-        modelListStr +
-        `\n\n_Model otomatis tersimpan di Pengaturan Web & aktif digunakan bot! 🚀_`,
-        { parse_mode: "Markdown" }
-      );
-      return;
-    }
-
-    let targetUrl = "https://openrouter.ai/api/v1";
-    let targetKey = "";
-    let targetModel = "inflection/inflection-3-pi";
-
-    if (parts.length === 1) {
-      targetKey = parts[0];
-    } else if (parts.length === 2) {
-      targetUrl = parts[0];
-      targetKey = parts[1];
-    } else {
-      targetUrl = parts[0];
-      targetKey = parts[1];
-      targetModel = parts[2];
-    }
-
-    targetUrl = normalizePiUrl(targetUrl);
-
-    // Coba deteksi model secara otomatis dari endpoint /models
-    let detectedModels = [];
-    try {
-      detectedModels = await fetchRemoteModels(targetUrl, targetKey);
-    } catch {
-      detectedModels = [];
-    }
-
-    if (detectedModels.length > 0) {
-      if (parts.length < 3) {
-        // Ambil langsung model yang di-declare di server Pi (model pertama)
-        targetModel = detectedModels[0].id;
-      }
-    }
-
-    await updateEnvFile({
-      PI_SERVER_URL: targetUrl,
-      PI_SERVER_API_KEY: targetKey,
-      PI_MODEL: targetModel,
-    });
-
-    await setUserPiModel(userId, targetModel);
-
-    let detectionSection = "";
-    if (detectedModels.length > 0) {
-      const modelItems = detectedModels
-        .slice(0, 8)
-        .map((m) => `• \`${m.id}\`${m.id === targetModel ? " *(Aktif ✅)*" : ""}`)
-        .join("\n");
-      const more =
-        detectedModels.length > 8
-          ? `\n_...dan ${detectedModels.length - 8} model lainnya._`
-          : "";
-      detectionSection =
-        `\n🔍 *Auto-Detect Server (${detectedModels.length} Model Ditemukan):*\n` +
-        modelItems +
-        more +
-        `\n💡 _Ganti model kapan saja dengan \`/model\`_\n`;
-    }
-
-    await ctx.reply(
-      `🎉 *Setup Custom Pi Berhasil!*\n` +
-      `━━━━━━━━━━━━━━━━━━━━\n` +
-      `✅ *Engine Aktif:* \`Pi Coding Agent CLI (pi)\`\n` +
-      `✅ *Base URL:* \`${targetUrl}\`\n` +
-      `✅ *API Key:* \`${maskSecret(targetKey)}\` (Tersimpan aman di .env)\n` +
-      `✅ *Model Aktif:* \`${targetModel}\`\n` +
-      detectionSection +
-      `\n🍓 *Kombinasi Sandbox Intiva:*\n` +
-      `Jika ingin membatasi coding HANYA di dalam folder \`projects/intiva/\`:\n` +
-      `👉 \`/pisandbox on\`\n\n` +
-      `Sekarang kamu sudah bisa langsung chat atau kirim tugas koding ke bot bro! 🚀`,
-      { parse_mode: "Markdown" }
-    );
+  bot.command(['setpi', 'pi', 'setupi', 'seturl', 'setbaseurl', 'setkey', 'setapikey'], async (ctx) => {
+    await ctx.reply('Atur provider dan login Pi melalui Web Settings. Gunakan /model untuk memilih model dari katalog Pi.');
   });
 
-  // /detectmodels, /syncmodels, /cekmodels
-  bot.command(["detectmodels", "syncmodels", "cekmodels"], async (ctx) => {
-    const userId = ctx.from?.id;
-    const url = process.env.PI_SERVER_URL || "";
-    const key = process.env.PI_SERVER_API_KEY || "";
-
-    const loadingMsg = await ctx.reply(
-      `🔍 *Menghubungi server:* \`${url}/models\`...\n_Mohon tunggu sebentar..._`,
-      { parse_mode: "Markdown" }
-    );
-
-    const models = await fetchRemoteModels(url, key);
-
-    if (models.length === 0) {
-      await ctx.api
-        .editMessageText(
-          ctx.chat.id,
-          loadingMsg.message_id,
-          `⚠️ *Tidak ada model yang terdeteksi di server:*\n\`${url}/models\`\n\n` +
-          `Kemungkinan penyebab:\n` +
-          `1. Server custom belum menyediakan endpoint \`/models\` (standar OpenAI).\n` +
-          `2. Server offline atau API Key salah.\n\n` +
-          `💡 *Tenang!* Kamu tetap bisa menentukan model secara manual dengan mengetik:\n` +
-          `👉 \`/model <NAMA_MODEL>\` (contoh: \`/model pi\`)`,
-          { parse_mode: "Markdown" }
-        )
-        .catch(() => {});
-      return;
-    }
-
-    const currentModel = await getUserPiModel(userId);
-    const keyboard = new InlineKeyboard();
-    for (const m of models.slice(0, 30)) {
-      const isCurrent = m.id === currentModel;
-      keyboard.text(`${isCurrent ? "🔘 " : "⚪ "}${m.name || m.id}`, `set_model:${m.id}`).row();
-    }
-
-    await ctx.api
-      .editMessageText(
-        ctx.chat.id,
-        loadingMsg.message_id,
-        `🎯 *Berhasil Mendeteksi ${models.length} Model di Server!*\n` +
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-        `🌐 *Server:* \`${url}\`\n` +
-        `👉 *Model Aktif:* \`${currentModel}\`\n\n` +
-        `Silakan tap salah satu model di bawah untuk langsung mengaktifkannya:`,
-        {
-          parse_mode: "Markdown",
-          reply_markup: keyboard,
-        }
-      )
-      .catch(() => {});
-  });
-
-  // /getpi, /syncpi, /tarikpi, /getmodel, /getmodels - Langsung tarik dan aktifkan model dari server Pi
-  bot.command(["getpi", "syncpi", "tarikpi", "getmodel", "getmodels"], async (ctx) => {
-    const rawArg = ctx.match?.trim();
-    const userId = ctx.from?.id;
-    const url = normalizePiUrl(rawArg || process.env.PI_SERVER_URL || "");
-    const key = process.env.PI_SERVER_API_KEY || "";
-
-    const loadingMsg = await ctx.reply(
-      `🔍 *Menghubungi server Pi:* \`${url}\`...\n_Sedang mengambil model langsung dari Pi..._`,
-      { parse_mode: "Markdown" }
-    );
-
-    const res = await syncPiModelDirectly(url, key, userId);
-
-    if (!res.ok) {
-      await ctx.api
-        .editMessageText(
-          ctx.chat.id,
-          loadingMsg.message_id,
-          `❌ *Gagal mengambil model dari Pi:*\n${res.error}\n\n` +
-          `Server: \`${url}\`\n\n` +
-          `💡 *Solusi:*\n` +
-          `• Pastikan server Pi sedang aktif dan dapat diakses.\n` +
-          `• Kirim link langsung: \`/getmodel <LINK_PI>\` (contoh: \`/getmodel http://192.168.1.50:8000/v1\`).\n` +
-          `• Coba periksa URL dengan \`/seturl <URL>\`.\n` +
-          `• Atau atur di Web Control Panel http://localhost:${process.env.WEB_PORT || 3030}.`,
-          { parse_mode: "Markdown" }
-        )
-        .catch(() => {});
-      return;
-    }
-
-    const modelListStr = res.allModels
-      .slice(0, 30)
-      .map((m) => `• \`${m.id}\`${m.id === res.activeModel ? " *(Sedang Dipakai ✅)*" : ""}`)
-      .join("\n");
-
-    const moreStr =
-      res.allModels.length > 30
-        ? `\n_...dan ${res.allModels.length - 30} model lainnya._`
-        : "";
-
-    const engineLabel = engineLabelText();
-
-    await ctx.api
-      .editMessageText(
-        ctx.chat.id,
-        loadingMsg.message_id,
-        `🎉 *Berhasil Get Model Langsung dari Server Pi!*\n` +
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-        `✅ *Model Terpilih:* \`${res.activeModel}\`\n` +
-        `🌐 *Server Pi:* \`${res.serverUrl}\`\n` +
-        `⚙️ *Engine Aktif:* ${engineLabel}\n\n` +
-        `📋 *Daftar Model yang Ditemukan di Pi:*\n` +
-        modelListStr +
-        moreStr +
-        `\n\n_Model ini otomatis tersinkronisasi untuk Pi CLI dan Web Control Panel! Ketik /model untuk mengganti pilihan model kapan saja._ 🚀`,
-        { parse_mode: "Markdown" }
-      )
-      .catch(() => {});
-  });
-
-  // /seturl <URL>
-  bot.command(["seturl", "setbaseurl"], async (ctx) => {
-    const url = ctx.match?.trim();
-    const userId = ctx.from?.id;
-    if (!url) {
-      const current = process.env.PI_SERVER_URL || "";
-      await ctx.reply(
-        `🔗 *Pengaturan Base URL Server Pi*\n\n` +
-        `Link server Pi saat ini:\n\`${current}\`\n\n` +
-        `Untuk mengubah atau mengambil model dari Pi, gunakan:\n` +
-        `👉 \`/getmodel <LINK_PI>\`\n` +
-        `👉 \`/seturl <LINK_PI>\`\n\n` +
-        `Contoh:\n` +
-        `• Server Pi: \`/getmodel http://192.168.1.50:8000/v1\`\n` +
-        `• LiteLLM: \`/getmodel http://localhost:4000/v1\`\n` +
-        `• Ollama: \`/getmodel http://localhost:11434/v1\`\n` +
-        `• OpenRouter: \`/seturl https://openrouter.ai/api/v1\``,
-        { parse_mode: "Markdown" }
-      );
-      return;
-    }
-
-    const finalUrl = normalizePiUrl(url);
-
-    await updateEnvFile({ PI_SERVER_URL: finalUrl });
-    process.env.PI_SERVER_URL = finalUrl;
-
-    // Coba langsung tarik model dari server baru
-    let syncInfo = "";
-    try {
-      const syncRes = await syncPiModelDirectly(finalUrl, process.env.PI_SERVER_API_KEY || "", userId);
-      if (syncRes.ok) {
-        syncInfo = `\n🎯 *Model Auto-Sync:* Langsung terhubung ke model \`${syncRes.activeModel}\` dari server Pi!`;
-      }
-    } catch {}
-
-    await ctx.reply(`✅ *Link Server Pi berhasil diubah ke:*\n\`${finalUrl}\`${syncInfo}\n\n_Engine otomatis diaktifkan ke Pi Coding Agent CLI._`, {
-      parse_mode: "Markdown",
-    });
-  });
-
-  // /setkey <API_KEY>
-  bot.command(["setkey", "setapikey"], async (ctx) => {
-    const key = ctx.match?.trim();
-    if (!key) {
-      const hasKey = Boolean(process.env.PI_SERVER_API_KEY);
-      const masked = maskSecret(process.env.PI_SERVER_API_KEY);
-      await ctx.reply(
-        `🔑 *Pengaturan Pi Server API Key*\n\n` +
-        `Status API Key saat ini: ${hasKey ? "`" + masked + "` ✅" : "⚠️ _Belum diatur_"}\n\n` +
-        `Untuk memasang atau mengganti, gunakan:\n` +
-        `👉 \`/setkey <API_KEY>\`\n\n` +
-        `_Contoh:_\n` +
-        `\`/setkey sk-or-v1-abcdef123456...\``,
-        { parse_mode: "Markdown" }
-      );
-      return;
-    }
-
-    await updateEnvFile({ PI_SERVER_API_KEY: key });
-    await ctx.reply(
-      `✅ *API Key berhasil disimpan!*\n\nKey: \`${maskSecret(key)}\`\nTersimpan aman di environment dan file \`.env\`.`,
-      { parse_mode: "Markdown" }
-    );
+  bot.command(['detectmodels', 'syncmodels', 'cekmodels', 'getpi', 'syncpi', 'tarikpi', 'getmodel', 'getmodels'], async (ctx) => {
+    await ctx.reply('Katalog model kini berasal langsung dari Pi. Gunakan /model untuk melihat dan memilih model.');
   });
 
   // Callback: setting_toggle_sentry

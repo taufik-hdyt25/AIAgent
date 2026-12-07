@@ -76,14 +76,11 @@ function resolvePublicDir() {
 
 import {
   getModelList,
-  fetchRemoteModels,
   loadCustomModels,
   saveCustomModels,
-  normalizePiUrl,
   getAllPiProviderModels,
 } from "./config/models.js";
-import { syncPiModelDirectly, syncCpaModelsIfActive } from "./services/pi-service.js";
-import { hasCustomSelection, visibleCatalog, unifiedModelUrl } from "./services/model-catalog.js";
+import { hasCustomSelection, visibleCatalog } from './services/model-catalog.js';
 import { clearUserPiModels } from "./services/context-store.js";
 import {
   listPiProviders,
@@ -92,17 +89,8 @@ import {
   getPiProviderRaw,
   normalizePiProviderId,
 } from "./services/pi-provider-service.js";
-import {
-  getCpaStatus,
-  startCpaOAuth,
-  getCpaOAuthStatus,
-  submitCpaOAuthCallback,
-  listCpaCredentials,
-  setCpaCredentialDisabled,
-  deleteCpaCredential,
-  refreshCpaCredentials,
-  getCpaUsage,
-} from "./services/cliproxy-service.js";
+import { getPiAuthService } from './services/pi-auth-service.js';
+import { DEFAULT_NATIVE_PI_MODEL, isLegacyGatewayProvider, sanitizePiModelSelection, resolvePiCliTarget } from './services/model-catalog.js';
 import { loadWatchConfig, saveWatchConfig } from "./services/github-service.js";
 import {
   getDeployConfig,
@@ -165,17 +153,26 @@ const MIME_TYPES = {
   ".ico": "image/x-icon",
 };
 
-// Buat server HTTP native Node.js
-async function syncCpaAfterCredentialChange() {
-  try {
-    const status = await getCpaStatus();
-    if (!status.modelsOk) return { synced: false, message: `Gagal mengambil model CLIProxy: ${status.errors.models}` };
-    return await syncCpaModelsIfActive(status.url, status.models);
-  } catch (err) {
-    return { synced: false, message: `Gagal sinkron model: ${err.message}` };
-  }
+async function activePiProviderId() {
+  const id = process.env.PI_PROVIDER || 'openai-codex';
+  const profile = await getPiProviderRaw(id);
+  return isLegacyGatewayProvider(id, profile?.baseUrl) ? 'openai-codex' : id;
 }
 
+async function piProviderOptions() {
+  const activeId = await activePiProviderId();
+  const profiles = (await listPiProviders()).filter((p) => !isLegacyGatewayProvider(p.id, p.baseUrl));
+  const { providers } = await (await getPiAuthService()).status();
+  const catalog = await getAllPiProviderModels();
+  for (const item of providers) {
+    if (profiles.some((p) => p.id === item.id)) continue;
+    profiles.push({ id: item.id, name: item.name, builtin: true, baseUrl: '', hasApiKey: false,
+      models: catalog.filter((m) => m.provider === item.id), isDefault: item.id === activeId });
+  }
+  return profiles.map((p) => ({ ...p, isDefault: p.id === activeId }));
+}
+
+// Buat server HTTP native Node.js
 const thAdminRateLimits = new Map();
 const TH_ADMIN_RATE_WINDOW_MS = 60_000;
 const TH_ADMIN_RATE_MAX = 10;
@@ -330,29 +327,25 @@ function normalizeUniversalAiResult(mode, output) {
 }
 
 async function resolveUniversalProviderModel({ providerId, modelId, settings }) {
-  const providers = await listPiProviders();
-  const activeProviderId = settings.PI_PROVIDER || process.env.PI_PROVIDER || "local-pi";
-  const requestedProvider = String(providerId || "").trim();
-  const requestedModel = String(modelId || "").trim();
-  let provider = requestedProvider ? providers.find((item) => item.id === requestedProvider) : null;
-
-  if (requestedProvider && !provider) {
-    throw Object.assign(new Error(`Provider '${requestedProvider}' tidak terhubung di TH Agent`), { code: "PROVIDER_UNAVAILABLE", status: 400 });
+  const catalog = await getAllPiProviderModels();
+  const rawModel = String(modelId || '').trim();
+  const requestedProvider = String(providerId || '').trim();
+  const activeProvider = await activePiProviderId();
+  const resolvedProvider = requestedProvider || (rawModel.includes('/') ? rawModel.split('/')[0] : activeProvider);
+  if (isLegacyGatewayProvider(resolvedProvider)) {
+    throw Object.assign(new Error('Provider gateway lama tidak tersedia.'), { code: 'PROVIDER_UNAVAILABLE', status: 400 });
   }
-
-  if (!provider && requestedModel) {
-    provider = providers.find((item) => (item.models || []).some((itemModel) => (typeof itemModel === "string" ? itemModel : itemModel?.id) === requestedModel));
+  const available = catalog.filter((m) => m.provider === resolvedProvider);
+  if (!available.length) {
+    throw Object.assign(new Error('Provider tidak terhubung di TH Agent.'), { code: 'PROVIDER_UNAVAILABLE', status: 400 });
   }
-  if (!provider) provider = providers.find((item) => item.id === activeProviderId) || providers[0];
-  if (!provider) throw Object.assign(new Error("Tidak ada provider AI yang terhubung di TH Agent"), { code: "PROVIDER_UNAVAILABLE", status: 503 });
-
-  const activeModel = settings.PI_MODEL || process.env.PI_MODEL || "";
-  const selectedModel = requestedModel || activeModel || (typeof provider.models?.[0] === "string" ? provider.models[0] : provider.models?.[0]?.id) || "";
-  const connectedModels = (provider.models || []).map((item) => typeof item === "string" ? item : item?.id).filter(Boolean);
-  if (!selectedModel || !connectedModels.includes(selectedModel)) {
-    throw Object.assign(new Error(`Model '${selectedModel || ""}' tidak tersedia pada provider '${provider.id}'`), { code: "MODEL_UNAVAILABLE", status: 400 });
+  const defaultModel = sanitizePiModelSelection(settings.PI_MODEL || process.env.PI_MODEL);
+  const chosen = rawModel ? (rawModel.includes('/') ? rawModel : `${resolvedProvider}/${rawModel}`)
+    : (available.some((m) => m.id === defaultModel) ? defaultModel : available[0].id);
+  if (!available.some((m) => m.id === chosen)) {
+    throw Object.assign(new Error('Model tidak tersedia pada provider Pi.'), { code: 'MODEL_UNAVAILABLE', status: 400 });
   }
-  return { providerId: provider.id, modelId: selectedModel };
+  return { providerId: resolvedProvider, modelId: chosen.slice(resolvedProvider.length + 1) };
 }
 
 function buildUniversalModelArgs(providerId, modelId) {
@@ -360,7 +353,8 @@ function buildUniversalModelArgs(providerId, modelId) {
   if (providerId === "groq" || modelId.startsWith("groq/")) {
     return ["--provider", "groq", "--model", modelId.replace(/^groq\//, "")];
   }
-  return ["--provider", providerId, "--model", modelId];
+  const qualified = modelId.startsWith(`${providerId}/`) ? modelId.slice(providerId.length + 1) : modelId;
+  return ['--provider', providerId, '--model', qualified];
 }
 
 function normalizeIntegrationResult(task, output) {
@@ -470,6 +464,36 @@ export function createWebServer() {
       return;
     }
 
+    if (pathname.startsWith('/api/pi-auth/')) {
+      if (!authPass || !getWebSession(req)) return sendError(401, 'AUTH_REQUIRED');
+      if (req.method === 'POST') {
+        const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+        const protocol = isHttpsRequest(req) ? 'https:' : 'http:';
+        const expectedOrigin = `${protocol}//${host}`;
+        if (!req.headers.origin || req.headers.origin !== expectedOrigin) return sendError(403, 'Origin tidak diizinkan.');
+      }
+      try {
+        const service = await getPiAuthService();
+        if (pathname === '/api/pi-auth/status' && req.method === 'GET') {
+          return sendJson(200, { ok: true, ...await service.status() });
+        }
+        if (pathname === '/api/pi-auth/start' && req.method === 'POST') {
+          const payload = JSON.parse(await readBody(req, 8192) || '{}');
+          return sendJson(200, { ok: true, ...await service.start(payload.provider) });
+        }
+        if (pathname === '/api/pi-auth/flow' && req.method === 'GET') {
+          return sendJson(200, { ok: true, ...service.current(url.searchParams.get('id')) });
+        }
+        if (pathname === '/api/pi-auth/answer' && req.method === 'POST') {
+          const payload = JSON.parse(await readBody(req, 8192) || '{}');
+          return sendJson(200, { ok: true, ...await service.answer(payload.id, payload.value) });
+        }
+        return sendError(404, 'Endpoint tidak ada.');
+      } catch (err) {
+        return sendError(400, err.message === 'Provider tidak mendukung login Pi.' ? err.message : 'Permintaan login Pi gagal. Periksa status dan coba lagi.');
+      }
+    }
+
     // Web chat upload: simpan file/gambar ke workspace uploads.
     if (pathname === "/api/chat/upload" && req.method === "POST") {
       try {
@@ -529,8 +553,7 @@ export function createWebServer() {
       }
     }
 
-    // Image generation memakai koneksi Pi/CLIProxy yang sudah terhubung (Antigravity).
-    // Tidak membutuhkan IMAGE_API_KEY atau API key tambahan.
+    // Model gambar hanya dapat dipakai dari profil Pi yang menyediakannya.
     if (pathname === "/api/chat/image" && req.method === "POST") {
       try {
         let body = "";
@@ -543,18 +566,16 @@ export function createWebServer() {
         if (!promptText || promptText.length > 4000) return sendJson(400, { ok: false, error: { code: "INVALID_PROMPT", message: "Prompt gambar wajib diisi dan maksimal 4.000 karakter" } });
 
         const { parsed: imageSettings } = await readEnvFile();
-        const activeProviderId = imageSettings.PI_PROVIDER || process.env.PI_PROVIDER || "local-pi";
-        const providers = await listPiProviders();
-        const toModels = (item) => (item?.models || []).map((model) => typeof model === "string" ? { id: model, name: model } : model).filter((model) => model?.id);
-        const isImageModel = (model) => /image|imagen|nano-banana/i.test(`${model.id} ${model.name || ""}`);
+        const activeProviderId = await activePiProviderId();
+        const providers = await piProviderOptions();
+        const toModels = (item) => (item?.models || []).map((model) => typeof model === 'string' ? { id: model, name: model } : model).filter((model) => model?.id);
+        const isImageModel = (model) => /image|imagen|nano-banana/i.test(`${model.id} ${model.name || ''}`);
         const hasImageModel = (item) => toModels(item).some(isImageModel);
         const imageProviders = [
-          providers.find((item) => item.id === "a2-codex" && hasImageModel(item)),
-          providers.find((item) => /antigravity/i.test(`${item.id} ${item.name || ""}`) && hasImageModel(item)),
           providers.find((item) => item.id === activeProviderId && hasImageModel(item)),
           ...providers.filter(hasImageModel),
         ].filter((item, index, list) => item && list.findIndex((candidate) => candidate.id === item.id) === index);
-        if (!imageProviders.length) return sendJson(503, { ok: false, error: { code: "IMAGE_PROVIDER_UNAVAILABLE", message: "Provider OpenAI maupun Antigravity belum menyediakan model image generation" } });
+        if (!imageProviders.length) return sendJson(503, { ok: false, error: { code: "IMAGE_PROVIDER_UNAVAILABLE", message: "Belum ada profil Pi dengan model gambar yang tersedia" } });
 
         const requestedModel = String(payload.model || "").trim();
         let lastError = "";
@@ -567,7 +588,8 @@ export function createWebServer() {
 
           try {
             const parser = createPiEventParser();
-            const args = ["--mode", "json", "--print", "--no-session", "--no-tools", "--approve", "--provider", provider.id, "--model", imageModel, promptText];
+            const target = resolvePiCliTarget(provider.id, imageModel);
+            const args = ['--mode', 'json', '--print', '--no-session', '--no-tools', '--approve', '--provider', target.provider, '--model', target.model, promptText];
             const result = await runProcess({
               command: process.env.PI_BIN || imageSettings.PI_BIN || "pi",
               args,
@@ -783,22 +805,14 @@ export function createWebServer() {
         if (!input || typeof input !== "object" || Array.isArray(input)) return sendJson(400, { ok: false, error: { code: "INVALID_INPUT", message: "input must be an object" } });
         if (model !== undefined && (typeof model !== "string" || model.length > 200)) return sendJson(400, { ok: false, error: { code: "INVALID_MODEL", message: "model must be a valid model ID" } });
         const { parsed: agentSettings } = await readEnvFile();
-        const provider = agentSettings.PI_PROVIDER || process.env.PI_PROVIDER || "local-pi";
-        if (provider === "a2-codex") {
-          try {
-            const health = await fetch("http://127.0.0.1:3013/health", { signal: AbortSignal.timeout(3_000) });
-            if (!health.ok) throw new Error("provider health failed");
-          } catch {
-            return sendJson(503, { ok: false, error: { code: "MODEL_UNAVAILABLE", message: "The active primary model provider is unavailable" } });
-          }
-        }
+        const provider = await activePiProviderId();
         const activeEngine = agentSettings.CLI_ENGINE || process.env.CLI_ENGINE || "pi";
         if (activeEngine !== "pi") return sendJson(503, { ok: false, error: { code: "ENGINE_UNSUPPORTED", message: "Active agent engine cannot honor explicit model selection" } });
 
-        const activeModel = agentSettings.PI_MODEL || process.env.PI_MODEL || "";
-        const selectedModel = model || activeModel;
+        const activeModel = sanitizePiModelSelection(agentSettings.PI_MODEL || process.env.PI_MODEL);
+        const selectedModel = model ? sanitizePiModelSelection(model) : activeModel;
         if (!selectedModel) return sendJson(503, { ok: false, error: { code: "MODEL_UNAVAILABLE", message: "No active model is configured" } });
-        if (model && model !== activeModel) return sendJson(400, { ok: false, error: { code: "MODEL_UNAVAILABLE", message: "Only the active primary model is available for this integration" } });
+        if (model && selectedModel !== activeModel) return sendJson(400, { ok: false, error: { code: 'MODEL_UNAVAILABLE', message: 'Only the active primary model is available for this integration' } });
 
         const taskId = randomUUID();
         const startedAt = Date.now();
@@ -808,9 +822,12 @@ export function createWebServer() {
         const timeout = setTimeout(() => controller.abort(), timeoutMs);
         const runIntegrationModel = async (targetProvider, targetModel) => {
           const parser = createPiEventParser();
-          const modelArgs = targetModel.startsWith("groq/") || targetModel === "openai/gpt-oss-120b" || targetModel === "llama-3.1-8b-instant"
-            ? ["--provider", "groq", "--model", targetModel.replace(/^groq\//, "")]
-            : ["--provider", targetProvider, "--model", targetModel];
+          const slash = targetModel.indexOf('/');
+          const modelArgs = targetProvider === 'groq'
+            ? ['--provider', 'groq', '--model', targetModel.replace(/^groq\//, '')]
+            : slash > 0
+              ? ['--provider', targetModel.slice(0, slash), '--model', targetModel.slice(slash + 1)]
+              : ['--provider', targetProvider, '--model', targetModel];
           const args = ["--mode", "json", "--print", integrationPrompt(task, input), "--no-session", "--no-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", ...modelArgs];
           const groqKey = (agentSettings.GROQ_API_KEY || process.env.GROQ_API_KEY || "").trim();
           const result = await runProcess({
@@ -999,6 +1016,9 @@ export function createWebServer() {
 
         const dailyActivity = await getProjectActivity("", new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date()));
 
+        const coder = resolveSpecialist({ userMessage: 'perbaiki bug' });
+        const writer = resolveSpecialist({ userMessage: 'buat caption' });
+
         return sendJson(200, {
           ok: true,
           office: {
@@ -1008,17 +1028,17 @@ export function createWebServer() {
             ramUsedPct: usedPct,
             loadAvg: os.loadavg()[0].toFixed(2),
             agents: {
-              ceo: { name: "TH Agent (CEO)", status: "online", model: "Auto-Router Gateway", lastTask: lastIncoming || "Siap menerima arahan Owner" },
+              ceo: { name: 'TH Agent (CEO)', status: 'online', model: 'Auto-Router Pi', lastTask: lastIncoming || 'Siap menerima arahan Owner' },
               coder: {
                 name: "Agent Coder",
-                provider: parsed.PI_CODER_PROVIDER || process.env.PI_CODER_PROVIDER || "a2-codex",
-                model: parsed.PI_CODER_MODEL || process.env.PI_CODER_MODEL || "gemini-4-hydrogen-xhigh",
+                provider: coder.provider,
+                model: coder.model,
                 status: lastRole === "coder" ? "active" : "standby",
               },
               writer: {
                 name: "Agent Writer",
-                provider: parsed.PI_WRITER_PROVIDER || process.env.PI_WRITER_PROVIDER || "a2-codex",
-                model: parsed.PI_WRITER_MODEL || process.env.PI_WRITER_MODEL || "gemini-3-flash",
+                provider: writer.provider,
+                model: writer.model,
                 status: lastRole === "writer" ? "active" : "standby",
               },
               sentry: {
@@ -1046,22 +1066,8 @@ events: events.slice(-25).reverse(),
         if (!prompt) return sendJson(400, { ok: false, error: "Perintah tidak boleh kosong" });
 
         const { parsed } = await readEnvFile();
-        let specialist = resolveSpecialist({ userMessage: prompt });
-        if (target === "coder") {
-          specialist = {
-            role: "coder",
-            provider: parsed.PI_CODER_PROVIDER || process.env.PI_CODER_PROVIDER || "a2-codex",
-            model: parsed.PI_CODER_MODEL || process.env.PI_CODER_MODEL || "gemini-4-hydrogen-xhigh",
-            systemHint: "",
-          };
-        } else if (target === "writer") {
-          specialist = {
-            role: "writer",
-            provider: parsed.PI_WRITER_PROVIDER || process.env.PI_WRITER_PROVIDER || "a2-codex",
-            model: parsed.PI_WRITER_MODEL || process.env.PI_WRITER_MODEL || "gemini-3-flash",
-            systemHint: "[Specialist Mode: Content & Marketing Writer] Fokus pada copywriting, SEO, caption, dan komunikasi natural berbahasa Indonesia.",
-          };
-        }
+        const routeMessage = target === 'writer' ? 'buat caption' : target === 'coder' ? 'perbaiki bug' : prompt;
+        const specialist = resolveSpecialist({ userMessage: routeMessage });
 
         console.log(`[OfficeCommand] target=${specialist.role} prompt=${prompt.slice(0, 80)}`);
         console.log(`[SpecialistRouter] role=${specialist.role} provider=${specialist.provider} model=${specialist.model}`);
@@ -1119,7 +1125,9 @@ events: events.slice(-25).reverse(),
         const sandboxConfig = await getSandboxConfig();
         const autonomyConfig = await getAutonomyConfig();
         const dockerStatus = await getDockerContainers();
-        const activeProviderId = process.env.PI_PROVIDER || "local-pi";
+        const activeProviderId = await activePiProviderId();
+        const coderProvider = parsed.PI_CODER_PROVIDER || process.env.PI_CODER_PROVIDER || activeProviderId;
+        const writerProvider = parsed.PI_WRITER_PROVIDER || process.env.PI_WRITER_PROVIDER || activeProviderId;
         const activeCustomPiModels = await getModelList();
         const piModelOptions = await getAllPiProviderModels();
 
@@ -1128,19 +1136,17 @@ events: events.slice(-25).reverse(),
           settings: {
             BOT_TOKEN: parsed.BOT_TOKEN || process.env.BOT_TOKEN || "",
             ALLOWED_TELEGRAM_IDS: parsed.ALLOWED_TELEGRAM_IDS || process.env.ALLOWED_TELEGRAM_IDS || "",
-            PI_MODEL: parsed.PI_MODEL || process.env.PI_MODEL || "openai/gpt-oss-120b",
-            PI_AUTO_SPECIALIST: parsed.PI_AUTO_SPECIALIST ?? process.env.PI_AUTO_SPECIALIST ?? "true",
-            PI_CODER_PROVIDER: parsed.PI_CODER_PROVIDER || process.env.PI_CODER_PROVIDER || "a2-codex",
-            PI_CODER_MODEL: parsed.PI_CODER_MODEL || process.env.PI_CODER_MODEL || "gemini-4-hydrogen-xhigh",
-            PI_WRITER_PROVIDER: parsed.PI_WRITER_PROVIDER || process.env.PI_WRITER_PROVIDER || "a2-codex",
-            PI_WRITER_MODEL: parsed.PI_WRITER_MODEL || process.env.PI_WRITER_MODEL || "gemini-3-flash",
+            PI_MODEL: sanitizePiModelSelection(parsed.PI_MODEL || process.env.PI_MODEL),
+            PI_AUTO_SPECIALIST: parsed.PI_AUTO_SPECIALIST ?? process.env.PI_AUTO_SPECIALIST ?? 'true',
+            PI_CODER_PROVIDER: isLegacyGatewayProvider(coderProvider) ? activeProviderId : coderProvider,
+            PI_CODER_MODEL: isLegacyGatewayProvider(coderProvider) ? 'gpt-5.6-luna' : (parsed.PI_CODER_MODEL || process.env.PI_CODER_MODEL || 'gpt-5.6-luna'),
+            PI_WRITER_PROVIDER: isLegacyGatewayProvider(writerProvider) ? activeProviderId : writerProvider,
+            PI_WRITER_MODEL: isLegacyGatewayProvider(writerProvider) ? 'gpt-5.6-luna' : (parsed.PI_WRITER_MODEL || process.env.PI_WRITER_MODEL || 'gpt-5.6-luna'),
             CLI_ENGINE: parsed.CLI_ENGINE || process.env.CLI_ENGINE || "pi",
             CMD_MAX_TURNS: parsed.CMD_MAX_TURNS || process.env.CMD_MAX_TURNS || "300",
             TASK_TIMEOUT_MS: parsed.TASK_TIMEOUT_MS || process.env.TASK_TIMEOUT_MS || "900000",
             TASK_MAX_TIMEOUT_MS: parsed.TASK_MAX_TIMEOUT_MS || process.env.TASK_MAX_TIMEOUT_MS || "14400000",
             WEB_PORT: parsed.WEB_PORT || process.env.WEB_PORT || "3030",
-            PI_SERVER_URL: parsed.PI_SERVER_URL || process.env.PI_SERVER_URL || "",
-            PI_SERVER_API_KEY: parsed.PI_SERVER_API_KEY || process.env.PI_SERVER_API_KEY || "",
             GITHUB_TOKEN: parsed.GITHUB_TOKEN || process.env.GITHUB_TOKEN || "",
             DEPLOY_COMMAND: parsed.DEPLOY_COMMAND || process.env.DEPLOY_COMMAND || "git pull && npm install && (launchctl kickstart -k gui/$(id -u)/com.taufik.th-agent 2>/dev/null || systemctl --user restart th-agent 2>/dev/null)",
             GROQ_API_KEY: parsed.GROQ_API_KEY || process.env.GROQ_API_KEY || voiceConfig.groqApiKey || "",
@@ -1149,7 +1155,6 @@ events: events.slice(-25).reverse(),
           sandboxConfig,
           autonomyConfig,
           authStatus: {
-            hasPiServerKey: Boolean(parsed.PI_SERVER_API_KEY || process.env.PI_SERVER_API_KEY),
             hasGithubToken: Boolean(parsed.GITHUB_TOKEN || process.env.GITHUB_TOKEN),
             hasGroqKey: Boolean(parsed.GROQ_API_KEY || process.env.GROQ_API_KEY || voiceConfig.groqApiKey),
             hasOpenaiKey: Boolean(parsed.OPENAI_API_KEY || process.env.OPENAI_API_KEY || voiceConfig.openaiApiKey),
@@ -1177,76 +1182,10 @@ events: events.slice(-25).reverse(),
       }
     }
 
-    // API: Ambil statistik penggunaan token AI
+    // Statistik penggunaan bot (tanpa gateway pihak ketiga).
     if (pathname === "/api/usage" && req.method === "GET") {
       try {
-        const stats = await loadUsageStats();
-        const aiconnect = await getCpaUsage({ refresh: url.searchParams.get("refresh") === "true" });
-        return sendJson(200, { ok: true, stats, aiconnect });
-      } catch (err) {
-        return sendError(500, err.message);
-      }
-    }
-
-    // API: Usage/quota aktual dari AIconnect per provider/account
-    if (pathname === "/api/cliproxy/usage" && req.method === "GET") {
-      try {
-        return sendJson(200, await getCpaUsage({ refresh: url.searchParams.get("refresh") === "true" }));
-      } catch (err) {
-        return sendError(500, err.message);
-      }
-    }
-
-    // API: Tarik remote models dari provider (OpenAI-compatible / custom server)
-    if (pathname === "/api/models/remote" && req.method === "GET") {
-      try {
-        const { parsed } = await readEnvFile();
-        const baseUrl =
-          url.searchParams.get("baseUrl") ||
-          parsed.PI_SERVER_URL ||
-          process.env.PI_SERVER_URL ||
-          "http://127.0.0.1:8317/v1";
-        const apiKey =
-          url.searchParams.get("apiKey") !== null
-            ? url.searchParams.get("apiKey")
-            : (parsed.PI_SERVER_API_KEY || process.env.PI_SERVER_API_KEY || "");
-
-        const models = await fetchRemoteModels(baseUrl, apiKey);
-        return sendJson(200, { ok: true, models, count: models.length });
-      } catch (err) {
-        return sendError(500, err.message);
-      }
-    }
-
-    // API: Sinkronisasi dan Ambil Model langsung dari Link Pi
-    if (pathname === "/api/models/sync-pi" && req.method === "POST") {
-      try {
-        let body = "";
-        for await (const chunk of req) body += chunk;
-        const payload = JSON.parse(body || "{}");
-        const { parsed } = await readEnvFile();
-        const baseUrl = payload.baseUrl || parsed.PI_SERVER_URL || process.env.PI_SERVER_URL || "";
-        const apiKey = payload.apiKey !== undefined ? payload.apiKey : (parsed.PI_SERVER_API_KEY || process.env.PI_SERVER_API_KEY || "");
-        const selectModel = payload.selectModel || null;
-
-        if (!baseUrl) {
-          return sendJson(400, { ok: false, error: "Link / URL server Pi belum diisi." });
-        }
-
-        const res = await syncPiModelDirectly(baseUrl, apiKey, null, selectModel);
-        if (!res.ok) {
-          return sendJson(400, { ok: false, error: res.error, allModels: [] });
-        }
-
-        return sendJson(200, {
-          ok: true,
-          models: res.displayModels,
-          catalog: res.allModels,
-          activeModel: res.activeModel,
-          activeName: res.activeName,
-          baseUrl: res.serverUrl,
-          message: `Berhasil mengambil ${res.allModels.length} model dari Pi! Model aktif: ${res.activeModel}`,
-        });
+        return sendJson(200, { ok: true, stats: await loadUsageStats() });
       } catch (err) {
         return sendError(500, err.message);
       }
@@ -1255,11 +1194,10 @@ events: events.slice(-25).reverse(),
     // API: Kelola Provider Pi (multi-provider, ~/.pi/agent/models.json)
     if (pathname === "/api/pi-providers" && req.method === "GET") {
       try {
-        const providers = await listPiProviders();
         return sendJson(200, {
           ok: true,
-          defaultProvider: process.env.PI_PROVIDER || "local-pi",
-          providers,
+          defaultProvider: await activePiProviderId(),
+          providers: await piProviderOptions(),
         });
       } catch (err) {
         return sendError(500, err.message);
@@ -1273,11 +1211,14 @@ events: events.slice(-25).reverse(),
         const payload = JSON.parse(body || "{}");
         const action = payload.action || "save";
 
-        if (action === "delete") {
+        if (action === 'delete') {
+          const oldProfile = await getPiProviderRaw(payload.id);
+          if (isLegacyGatewayProvider(payload.id, oldProfile?.baseUrl)) return sendError(400, 'Profil gateway lama tidak dikelola dari TH Agent.');
           const removed = await deletePiProvider(payload.id);
-          if ((process.env.PI_PROVIDER || "local-pi") === removed) {
-            await updateEnvFile({ PI_PROVIDER: "local-pi" });
-            process.env.PI_PROVIDER = "local-pi";
+          if (process.env.PI_PROVIDER === removed) {
+            await updateEnvFile({ PI_PROVIDER: 'openai-codex', PI_MODEL: DEFAULT_NATIVE_PI_MODEL, PI_SERVER_URL: '', PI_SERVER_API_KEY: '' });
+            Object.assign(process.env, { PI_PROVIDER: 'openai-codex', PI_MODEL: DEFAULT_NATIVE_PI_MODEL, PI_SERVER_URL: '', PI_SERVER_API_KEY: '' });
+            await clearUserPiModels();
           }
           const custom = (await loadCustomModels()) || {};
           if (custom.piProvider === removed) {
@@ -1288,55 +1229,39 @@ events: events.slice(-25).reverse(),
           return sendJson(200, {
             ok: true,
             message: `Provider '${removed}' dihapus.`,
-            providers: await listPiProviders(),
-            defaultProvider: process.env.PI_PROVIDER || "local-pi",
+            providers: await piProviderOptions(),
+            defaultProvider: await activePiProviderId(),
             piModels: await getModelList(),
             piAllModels: await getAllPiProviderModels(),
             piModel: process.env.PI_MODEL || "",
           });
         }
 
-        if (action === "set-default") {
-          const id = String(payload.id || "").trim();
-          const providers = await listPiProviders();
-          if (!providers.some((p) => p.id === id)) {
-            return sendError(400, `Provider '${id}' tidak ditemukan.`);
+        if (action === 'set-default') {
+          const id = String(payload.id || '').trim();
+          const options = await piProviderOptions();
+          const selected = options.find((item) => item.id === id);
+          if (!selected) return sendError(400, 'Provider tidak ditemukan.');
+          if (selected.builtin && !(await (await getPiAuthService()).status()).providers.find((p) => p.id === id)?.configured) {
+            return sendError(409, 'Login ke provider Pi terlebih dahulu.');
           }
-
-          const provider = await getPiProviderRaw(id);
-          const updates = { PI_PROVIDER: id };
-
-          // Selaraskan endpoint & key bot dengan provider yang dipilih.
-          if (provider?.baseUrl) {
-            updates.PI_SERVER_URL = unifiedModelUrl(normalizePiUrl(provider.baseUrl));
-          }
-          if (provider?.apiKey) {
-            updates.PI_SERVER_API_KEY = provider.apiKey;
-          }
-          // Selaraskan daftar model bot dengan model provider yang dipilih.
-          const custom = (await loadCustomModels()) || {};
-          const curated = hasCustomSelection(custom, id, provider?.models || []);
-          const visible = visibleCatalog(custom, id, provider?.models || []);
-          custom.piProvider = id;
-          custom.piModelSelection = curated ? "custom" : "all";
-          custom.piModels = visible;
-          updates.PI_MODEL = visible.some((m) => (m.id || m) === process.env.PI_MODEL)
-            ? process.env.PI_MODEL : (visible[0]?.id || visible[0] || "");
-          await saveCustomModels(custom);
-
+          const allModels = await getAllPiProviderModels();
+          const models = allModels.filter((m) => m.provider === id);
+          if (!models.length) return sendError(409, 'Provider belum menyediakan model.');
+          const currentModel = sanitizePiModelSelection(process.env.PI_MODEL);
+          const chosen = models.some((m) => m.id === currentModel) ? currentModel : models[0].id;
+          const updates = { PI_PROVIDER: id, PI_MODEL: chosen, PI_SERVER_URL: '', PI_SERVER_API_KEY: '' };
           await updateEnvFile(updates);
           Object.assign(process.env, updates);
+          const custom = (await loadCustomModels()) || {};
+          delete custom.piModels;
+          delete custom.piModelSelection;
+          delete custom.piProvider;
+          await saveCustomModels(custom);
           await clearUserPiModels();
-
-          return sendJson(200, {
-            ok: true,
-            message: `Provider default diubah ke '${id}' dan disinkronkan ke bot.`,
-            providers: await listPiProviders(),
-            defaultProvider: id,
-            piModels: await getModelList(),
-            piAllModels: await getAllPiProviderModels(),
-            piModel: process.env.PI_MODEL || "",
-          });
+          return sendJson(200, { ok: true, message: `Provider default: ${id}.`,
+            providers: await piProviderOptions(), defaultProvider: id,
+            piModels: models, piAllModels: allModels, piModel: chosen });
         }
 
         const normalizedPayload = {
@@ -1344,9 +1269,12 @@ events: events.slice(-25).reverse(),
           id: normalizePiProviderId(payload.id),
         };
         if (!normalizedPayload.id) return sendError(400, "ID provider wajib diisi.");
+        if (isLegacyGatewayProvider(normalizedPayload.id, normalizedPayload.baseUrl)) return sendError(400, 'Endpoint gateway lama tidak didukung.');
+        const builtins = (await (await getPiAuthService()).status()).providers;
+        if (builtins.some((p) => p.id === normalizedPayload.id)) return sendError(400, 'Provider bawaan Pi tidak memerlukan profil endpoint.');
         const previousProvider = await getPiProviderRaw(normalizedPayload.id);
         const savedId = await savePiProvider(normalizedPayload);
-        const activeId = process.env.PI_PROVIDER || "local-pi";
+        const activeId = await activePiProviderId();
         if (savedId === activeId) {
           const saved = await getPiProviderRaw(savedId);
           const savedModels = Array.isArray(saved?.models) ? saved.models : [];
@@ -1375,146 +1303,12 @@ events: events.slice(-25).reverse(),
         return sendJson(200, {
           ok: true,
           message: `Provider '${savedId}' disimpan.`,
-          providers: await listPiProviders(),
+          providers: await piProviderOptions(),
           defaultProvider: activeId,
           piModels: await getModelList(),
           piAllModels: await getAllPiProviderModels(),
           piModel: process.env.PI_MODEL || "",
         });
-      } catch (err) {
-        return sendError(400, err.message);
-      }
-    }
-
-    // API: Sinkronisasi model AIconnect -> provider Pi aktif
-    if (pathname === "/api/cliproxy/sync-models" && req.method === "POST") {
-      try {
-        const status = await getCpaStatus();
-        if (!status.modelsOk) {
-          return sendJson(502, { ok: false, error: status.errors.models || "Model AIconnect tidak dapat diambil." });
-        }
-        const modelSync = await syncCpaModelsIfActive(status.url, status.models);
-        return sendJson(modelSync.synced ? 200 : 502, { ok: modelSync.synced, ...status, modelSync });
-      } catch (err) {
-        return sendError(500, err.message);
-      }
-    }
-
-    // API: Status CLIProxyAPI (server 8317)
-    if (pathname === "/api/cliproxy/status" && req.method === "GET") {
-      try {
-        const status = await getCpaStatus();
-        const modelSync = status.modelsOk ? await syncCpaModelsIfActive(status.url, status.models) : undefined;
-        return sendJson(200, { ...status, modelSync });
-      } catch (err) {
-        return sendError(500, err.message);
-      }
-    }
-
-    // API: Mulai OAuth provider lewat CLIProxyAPI
-    if (pathname === "/api/cliproxy/oauth/start" && req.method === "GET") {
-      try {
-        const provider = url.searchParams.get("provider") || "antigravity";
-        return sendJson(200, { ok: true, ...(await startCpaOAuth(provider)) });
-      } catch (err) {
-        return sendError(400, err.message);
-      }
-    }
-
-    // API: Cek status OAuth
-    if (pathname === "/api/cliproxy/oauth/status" && req.method === "GET") {
-      try {
-        const state = url.searchParams.get("state") || "";
-        const status = await getCpaOAuthStatus(state);
-        const modelSync = status.status === "ok" ? await syncCpaAfterCredentialChange() : undefined;
-        return sendJson(200, { ok: true, ...status, modelSync });
-      } catch (err) {
-        return sendError(400, err.message);
-      }
-    }
-
-    // API: Kirim URL callback OAuth (untuk browser remote / loopback gagal)
-    if (pathname === "/api/cliproxy/oauth/callback" && req.method === "POST") {
-      try {
-        let body = "";
-        for await (const chunk of req) body += chunk;
-        const payload = JSON.parse(body || "{}");
-        const result = await submitCpaOAuthCallback({
-          provider: payload.provider,
-          redirectUrl: payload.redirectUrl || payload.redirect_url,
-          state: payload.state,
-          code: payload.code,
-          error: payload.error,
-        });
-        return sendJson(200, { ok: true, ...result });
-      } catch (err) {
-        return sendError(400, err.message);
-      }
-    }
-
-    // API: Kelola kredensial CLIProxyAPI
-    if (pathname === "/api/cliproxy/credentials" && req.method === "GET") {
-      try {
-        const credentials = await listCpaCredentials();
-        return sendJson(200, { ok: true, credentials });
-      } catch (err) {
-        return sendError(500, err.message);
-      }
-    }
-
-    if (pathname === "/api/cliproxy/credentials/status" && req.method === "POST") {
-      try {
-        let body = "";
-        for await (const chunk of req) body += chunk;
-        const payload = JSON.parse(body || "{}");
-        await setCpaCredentialDisabled(payload.name, payload.disabled);
-        const modelSync = await syncCpaAfterCredentialChange();
-        return sendJson(200, { ok: true, credentials: await listCpaCredentials(), modelSync });
-      } catch (err) {
-        return sendError(400, err.message);
-      }
-    }
-
-    if (pathname === "/api/cliproxy/credentials/delete" && req.method === "POST") {
-      try {
-        let body = "";
-        for await (const chunk of req) body += chunk;
-        const payload = JSON.parse(body || "{}");
-        await deleteCpaCredential(payload.name);
-        const modelSync = await syncCpaAfterCredentialChange();
-        return sendJson(200, { ok: true, credentials: await listCpaCredentials(), modelSync });
-      } catch (err) {
-        return sendError(400, err.message);
-      }
-    }
-
-    // Hapus seluruh koneksi/kredensial AIconnect untuk satu provider (mis. antigravity/codex).
-    if (pathname === "/api/cliproxy/providers/delete" && req.method === "POST") {
-      try {
-        let body = "";
-        for await (const chunk of req) body += chunk;
-        const payload = JSON.parse(body || "{}");
-        const provider = String(payload.provider || "").trim().toLowerCase();
-        if (!provider) return sendError(400, "Provider wajib diisi.");
-        const aliases = new Set([provider, provider.replace(/[-_\s]/g, ""), provider === "antigravity" ? "antigravify" : ""]);
-        const credentials = await listCpaCredentials();
-        const matches = credentials.filter((item) => {
-          const value = String(item.provider || "").toLowerCase();
-          return aliases.has(value) || aliases.has(value.replace(/[-_\s]/g, ""));
-        });
-        for (const item of matches) await deleteCpaCredential(item.name);
-        const modelSync = await syncCpaAfterCredentialChange();
-        return sendJson(200, { ok: true, provider, deleted: matches.length, credentials: await listCpaCredentials(), modelSync });
-      } catch (err) {
-        return sendError(400, err.message);
-      }
-    }
-
-    if (pathname === "/api/cliproxy/credentials/refresh" && req.method === "POST") {
-      try {
-        await refreshCpaCredentials();
-        const modelSync = await syncCpaAfterCredentialChange();
-        return sendJson(200, { ok: true, credentials: await listCpaCredentials(), modelSync });
       } catch (err) {
         return sendError(400, err.message);
       }
@@ -1527,7 +1321,7 @@ events: events.slice(-25).reverse(),
         return sendJson(200, {
           ok: true,
           customModels: {
-            piModels: custom.piModels || [],
+            piModels: custom.piProvider === await activePiProviderId() ? (custom.piModels || []) : await getModelList(),
           },
         });
       } catch (err) {
@@ -1541,9 +1335,10 @@ events: events.slice(-25).reverse(),
         for await (const chunk of req) body += chunk;
         const payload = JSON.parse(body || "{}");
         const existing = (await loadCustomModels()) || {};
-        const engineKey = "piModels";
-        if (["add", "remove"].includes(payload.action)) {
-          if (existing.piProvider !== (process.env.PI_PROVIDER || "local-pi") || !Array.isArray(existing.piModels)) {
+        const engineKey = 'piModels';
+        const currentProvider = await activePiProviderId();
+        if (['add', 'remove'].includes(payload.action)) {
+          if (existing.piProvider !== currentProvider || !Array.isArray(existing.piModels)) {
             existing.piModels = await getModelList();
           }
         }
@@ -1565,28 +1360,18 @@ events: events.slice(-25).reverse(),
           });
         }
 
-        if (payload.action === "sync_remote" && Array.isArray(payload.models)) {
-          existing[engineKey] = payload.models;
-          existing.piModelSelection = "custom";
-          existing.piProvider = process.env.PI_PROVIDER || "local-pi";
-          await saveCustomModels(existing);
-          return sendJson(200, {
-            ok: true,
-            message: `Berhasil menyinkronkan ${payload.models.length} model dari server Pi.`,
-            customModels: existing,
-            options: existing[engineKey],
-          });
-        }
-
         if (payload.action === "add" && payload.modelId) {
           existing.piModelSelection = "custom";
-          existing.piProvider = process.env.PI_PROVIDER || "local-pi";
+          existing.piProvider = currentProvider;
           if (!Array.isArray(existing[engineKey])) {
             const currentList = await getModelList();
             existing[engineKey] = [...currentList];
           }
-          const id = payload.modelId.trim();
-          const name = payload.name ? payload.name.trim() : id;
+          const id = String(payload.modelId).trim();
+          if (!(await getAllPiProviderModels()).some((m) => m.id === id && m.provider === currentProvider)) {
+            return sendError(400, 'Pilih model dari katalog provider Pi aktif.');
+          }
+          const name = payload.name ? String(payload.name).trim() : id;
           if (!existing[engineKey].some((m) => ((m.id || m) + "").trim().toLowerCase() === id.toLowerCase())) {
             existing[engineKey].push({ id, name, badge: "Custom" });
           }
@@ -1602,7 +1387,7 @@ events: events.slice(-25).reverse(),
 
         if (payload.action === "remove" && payload.modelId) {
           existing.piModelSelection = "custom";
-          existing.piProvider = process.env.PI_PROVIDER || "local-pi";
+          existing.piProvider = currentProvider;
           if (!Array.isArray(existing[engineKey])) {
             const currentList = await getModelList();
             existing[engineKey] = [...currentList];
@@ -1626,15 +1411,6 @@ events: events.slice(-25).reverse(),
             message: `Model '${payload.modelId}' berhasil dihapus dari daftar.`,
             customModels: existing,
             options: await getModelList(),
-          });
-        }
-
-        if (payload.customModels) {
-          await saveCustomModels(payload.customModels);
-          return sendJson(200, {
-            ok: true,
-            message: "Daftar model kustom berhasil disimpan.",
-            customModels: payload.customModels,
           });
         }
 
@@ -1889,23 +1665,28 @@ events: events.slice(-25).reverse(),
             updates.ALLOWED_TELEGRAM_IDS = String(payload.ALLOWED_TELEGRAM_IDS).trim();
           }
           if (payload.PI_MODEL !== undefined) {
-            updates.PI_MODEL = String(payload.PI_MODEL).trim();
+            updates.PI_MODEL = sanitizePiModelSelection(payload.PI_MODEL);
+            if (!(await getAllPiProviderModels()).some((m) => m.id === updates.PI_MODEL)) {
+              return sendError(400, 'Pilih model dari katalog Pi.');
+            }
             if (updates.PI_MODEL !== process.env.PI_MODEL) await clearUserPiModels();
           }
           if (payload.PI_AUTO_SPECIALIST !== undefined) {
             updates.PI_AUTO_SPECIALIST = String(payload.PI_AUTO_SPECIALIST).trim().toLowerCase() === "false" ? "false" : "true";
           }
-          if (payload.PI_CODER_PROVIDER !== undefined) {
-            updates.PI_CODER_PROVIDER = String(payload.PI_CODER_PROVIDER).trim() || "a2-codex";
-          }
-          if (payload.PI_CODER_MODEL !== undefined) {
-            updates.PI_CODER_MODEL = String(payload.PI_CODER_MODEL).trim() || "gemini-4-hydrogen-xhigh";
-          }
-          if (payload.PI_WRITER_PROVIDER !== undefined) {
-            updates.PI_WRITER_PROVIDER = String(payload.PI_WRITER_PROVIDER).trim() || "a2-codex";
-          }
-          if (payload.PI_WRITER_MODEL !== undefined) {
-            updates.PI_WRITER_MODEL = String(payload.PI_WRITER_MODEL).trim() || "gemini-3-flash";
+          for (const role of ['CODER', 'WRITER']) {
+            const providerKey = `PI_${role}_PROVIDER`;
+            const modelKey = `PI_${role}_MODEL`;
+            if (payload[providerKey] === undefined && payload[modelKey] === undefined) continue;
+            const target = resolvePiCliTarget(
+              String(payload[providerKey] || process.env[providerKey] || process.env.PI_PROVIDER || 'openai-codex').trim(),
+              String(payload[modelKey] || process.env[modelKey] || process.env.PI_MODEL || DEFAULT_NATIVE_PI_MODEL).trim(),
+            );
+            if (!(await getAllPiProviderModels()).some((m) => m.id === `${target.provider}/${target.model}`)) {
+              return sendError(400, `Model ${role.toLowerCase()} tidak tersedia pada provider Pi.`);
+            }
+            updates[providerKey] = target.provider;
+            updates[modelKey] = target.model;
           }
           if (payload.CLI_ENGINE !== undefined) {
             const rawEngine = String(payload.CLI_ENGINE).trim().toLowerCase();
@@ -1930,12 +1711,6 @@ events: events.slice(-25).reverse(),
             if (Number.isFinite(maxMs) && maxMs > 0) {
               updates.TASK_MAX_TIMEOUT_MS = String(maxMs);
             }
-          }
-          if (payload.PI_SERVER_API_KEY !== undefined) {
-            updates.PI_SERVER_API_KEY = String(payload.PI_SERVER_API_KEY).trim();
-          }
-          if (payload.PI_SERVER_URL !== undefined) {
-            updates.PI_SERVER_URL = unifiedModelUrl(normalizePiUrl(String(payload.PI_SERVER_URL).trim()));
           }
           if (payload.GITHUB_TOKEN !== undefined) {
             updates.GITHUB_TOKEN = String(payload.GITHUB_TOKEN).trim();

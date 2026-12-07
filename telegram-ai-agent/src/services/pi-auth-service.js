@@ -1,0 +1,128 @@
+import { randomUUID } from 'node:crypto';
+import { isLegacyGatewayProvider } from './model-catalog.js';
+
+const DEFAULT_MODEL = 'openai-codex/gpt-5.6-luna';
+const LOGIN_TIMEOUT_MS = 5 * 60_000;
+let sharedService;
+
+export async function getPiAuthService() {
+  if (!sharedService) {
+    sharedService = import('@earendil-works/pi-coding-agent')
+      .then(({ ModelRuntime }) => ModelRuntime.create({ refreshOnCreate: false }))
+      .then(createPiAuthService)
+      .catch((error) => { sharedService = null; throw error; });
+  }
+  return sharedService;
+}
+
+export function createPiAuthService(runtime) {
+  let active = null;
+
+  const publicFlow = (flow) => {
+    if (!flow) return null;
+    return {
+      id: flow.id,
+      provider: flow.provider,
+      state: flow.state,
+      url: flow.url,
+      prompt: flow.prompt && { type: flow.prompt.type, message: flow.prompt.message, placeholder: flow.prompt.placeholder },
+      error: flow.error,
+    };
+  };
+
+  const providers = () => runtime.getProviders().filter((p) =>
+    !isLegacyGatewayProvider(p.id, p.baseUrl) && (p.auth?.oauth?.login || p.auth?.apiKey?.login));
+
+  const catalog = () => runtime.getModels().filter((m) => !isLegacyGatewayProvider(m.provider, m.baseUrl))
+    .map((m) => ({ id: `${m.provider}/${m.id}`, name: m.name || m.id, provider: m.provider, badge: m.provider }));
+
+  return {
+    catalog,
+    async status() {
+      const configured = await Promise.all(providers().map(async (p) => ({
+        id: p.id,
+        name: p.name || p.id,
+        authType: p.auth?.oauth?.login ? 'oauth' : 'api_key',
+        configured: Boolean(await runtime.checkAuth(p.id)),
+      })));
+      const allowed = new Set(configured.map((p) => p.id));
+      const models = runtime.getModels().filter((m) => allowed.has(m.provider))
+        .map((m) => ({ id: `${m.provider}/${m.id}`, name: m.name || m.id, provider: m.provider }));
+      return { providers: configured, models, defaultModel: DEFAULT_MODEL, login: publicFlow(active) };
+    },
+    async start(providerId) {
+      const provider = providers().find((p) => p.id === providerId);
+      if (!provider) throw new Error('Provider tidak mendukung login Pi.');
+      if (active && !['complete', 'error', 'cancelled'].includes(active.state)) throw new Error('Login lain sedang berlangsung.');
+      const type = provider.auth?.oauth?.login ? 'oauth' : 'api_key';
+      const flow = { id: randomUUID(), provider: providerId, state: 'starting', url: '', prompt: null, error: null, resolver: null };
+      active = flow;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), LOGIN_TIMEOUT_MS);
+      timer.unref?.();
+      const changed = () => { flow.onChange?.(); flow.onChange = null; };
+      flow.task = runtime.login(providerId, type, {
+        signal: controller.signal,
+        notify(event) {
+          if (event.type === 'auth_url') {
+            flow.url = event.url;
+            flow.state = 'waiting';
+            changed();
+          } else if (event.type === 'device_code') {
+            flow.url = event.verificationUri;
+            flow.prompt = { type: 'device_code', message: event.userCode };
+            flow.state = 'waiting';
+            changed();
+          }
+        },
+        prompt(prompt) {
+          if (flow.resolver) return Promise.reject(new Error('Login sudah menunggu jawaban.'));
+          flow.state = 'waiting';
+          flow.prompt = prompt;
+          changed();
+          return new Promise((resolve, reject) => {
+            flow.resolver = resolve;
+            controller.signal.addEventListener('abort', () => reject(new Error('Login kedaluwarsa.')), { once: true });
+          });
+        },
+      }).then(() => {
+        flow.state = 'complete';
+        flow.prompt = null;
+        changed();
+      }).catch(() => {
+        flow.state = 'error';
+        flow.error = 'Login Pi gagal atau kedaluwarsa. Silakan ulangi.';
+        flow.prompt = null;
+        changed();
+      }).finally(() => clearTimeout(timer));
+      if (flow.state === 'starting') {
+        let startTimer;
+        await Promise.race([
+          new Promise((resolve) => { flow.onChange = resolve; }),
+          flow.task,
+          new Promise((resolve) => { startTimer = setTimeout(resolve, 8_000); }),
+        ]);
+        clearTimeout(startTimer);
+      }
+      return publicFlow(flow);
+    },
+    current(id) {
+      if (!active || active.id !== id) throw new Error('Sesi login tidak ada.');
+      return publicFlow(active);
+    },
+    async answer(id, value) {
+      if (!active || active.id !== id || !active.resolver) throw new Error('Tidak ada pertanyaan login yang menunggu jawaban.');
+      if (typeof value !== 'string' || !value.trim() || value.length > 8192) throw new Error('Jawaban login tidak valid.');
+      const flow = active;
+      const resolve = flow.resolver;
+      flow.resolver = null;
+      flow.prompt = null;
+      flow.state = 'processing';
+      resolve(value.trim());
+      let waitTimer;
+      await Promise.race([flow.task, new Promise((done) => { waitTimer = setTimeout(done, 15_000); waitTimer.unref?.(); })]);
+      clearTimeout(waitTimer);
+      return publicFlow(flow);
+    },
+  };
+}

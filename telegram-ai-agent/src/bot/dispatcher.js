@@ -21,7 +21,8 @@ import {
   detectProjectFromText,
 } from "../services/sandbox-service.js";
 import { createPiEventParser } from "../services/pi-event-parser.js";
-import { repairPiSession, sanitizePiSession, shrinkPiSessionForContext, isContextOverflowMessage } from "../services/pi-service.js";
+import { repairPiSession, sanitizePiSession, shrinkPiSessionForContext, isContextOverflowMessage } from '../services/pi-service.js';
+import { getAllPiProviderModels } from '../config/models.js';
 import { listPiProviders } from "../services/pi-provider-service.js";
 import {
   getUserConversationId,
@@ -108,13 +109,16 @@ import {
   scheduleAgentRestart,
 } from "../services/delivery-service.js";
 
-async function resolveModelProvider(modelId, fallbackProvider = "local-pi") {
-  const raw = String(modelId || "").trim();
-  const slash = raw.indexOf("/");
-  if (slash > 0) return raw.slice(0, slash);
+import { DEFAULT_NATIVE_PI_MODEL, isLegacyGatewayProvider, sanitizePiModelSelection, resolvePiCliTarget } from '../services/model-catalog.js';
+
+async function resolveModelProvider(modelId, fallbackProvider = 'openai-codex') {
+  const raw = sanitizePiModelSelection(modelId);
+  const slash = raw.indexOf('/');
   const providers = await listPiProviders().catch(() => []);
-  const match = providers.find((provider) => (provider.models || []).some((model) => (typeof model === "string" ? model : model?.id) === raw));
-  return match?.id || fallbackProvider;
+  const id = slash > 0 ? raw.slice(0, slash) : (providers.find((provider) =>
+    (provider.models || []).some((model) => (typeof model === 'string' ? model : model?.id) === raw))?.id || fallbackProvider);
+  const profile = providers.find((provider) => provider.id === id);
+  return isLegacyGatewayProvider(id, profile?.baseUrl) ? 'openai-codex' : id;
 }
 
 function resolveModelId(modelId) {
@@ -631,9 +635,11 @@ ${userMessage}
           modelOverride,
           selectedModel,
         });
-        const selectedPiModel = modelOverride || specialist.model || userModel || await getUserPiModel(userId);
-        const piProvider = await resolveModelProvider(selectedPiModel, specialist.provider || process.env.PI_PROVIDER || "local-pi");
-        const piModel = resolveModelId(selectedPiModel);
+        const originalModel = modelOverride || specialist.model || userModel || await getUserPiModel(userId);
+        const selectedPiModel = sanitizePiModelSelection(originalModel);
+        const piProvider = await resolveModelProvider(selectedPiModel, specialist.provider || process.env.PI_PROVIDER || 'openai-codex');
+        const piModel = piProvider === 'openai-codex' && !selectedPiModel.startsWith('openai-codex/')
+          ? resolveModelId(DEFAULT_NATIVE_PI_MODEL) : resolveModelId(selectedPiModel);
         const effectivePiSessionId = specialist.role === "default" ? scopedPiSessionId : `${scopedPiSessionId}-${specialist.role}`;
         const routedPrompt = specialist.systemHint ? `${specialist.systemHint}
 
@@ -888,8 +894,10 @@ ${effectivePrompt}` : effectivePrompt;
               activeModel.startsWith("groq/") ||
               activeModel === "openai/gpt-oss-120b" ||
               activeModel === "llama-3.1-8b-instant";
-            const fallbackModel = process.env.PI_FALLBACK_MODEL || "gemini-3.8-flash-tiered";
-            if (!isGroqModel && fallbackModel && fallbackModel !== activeModel) {
+            const fallbackModel = process.env.PI_FALLBACK_MODEL || '';
+            const fallbackTarget = resolvePiCliTarget(process.env.PI_PROVIDER || 'openai-codex', fallbackModel);
+            const availableModels = await getAllPiProviderModels().catch(() => []);
+            if (!isGroqModel && fallbackModel && fallbackModel !== activeModel && availableModels.some((m) => m.id === `${fallbackTarget.provider}/${fallbackTarget.model}`)) {
               console.warn(
                 `[Dispatcher] Model ${activeModel} terus membalas kosong. Beralih ke fallback ${fallbackModel}...`
               );
@@ -1232,9 +1240,9 @@ export async function runAgentAutonomous({
   }
 
   const binToRun = PI_BIN;
-  const selectedPiModel = modelOverride || (userId ? await getUserPiModel(userId) : (process.env.PI_MODEL || DEFAULT_PI_MODEL));
-  const resolvedPiProvider = await resolveModelProvider(selectedPiModel, process.env.PI_PROVIDER || "local-pi");
-  const piModel = resolveModelId(selectedPiModel);
+  const selectedPiModel = sanitizePiModelSelection(modelOverride || (userId ? await getUserPiModel(userId) : process.env.PI_MODEL));
+  const resolvedPiProvider = await resolveModelProvider(selectedPiModel, process.env.PI_PROVIDER || 'openai-codex');
+  const piModel = resolvePiCliTarget(resolvedPiProvider, selectedPiModel).model;
   const buildPiArgs = (promptText, modelId = piModel) => {
     const args = ["--mode", "json", "-p", promptText, "--approve"];
     if (disableTools) args.push("--no-session", "--no-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates");
@@ -1248,7 +1256,8 @@ export async function runAgentAutonomous({
       if (isGroqModel) {
         args.unshift("--provider", "groq", "--model", modelId.replace(/^groq\//, ""));
       } else {
-        args.unshift("--provider", modelId === piModel ? resolvedPiProvider : process.env.PI_PROVIDER || "local-pi", "--model", modelId);
+        const target = resolvePiCliTarget(resolvedPiProvider, modelId);
+        args.unshift('--provider', target.provider, '--model', target.model);
       }
     }
     return args;
@@ -1309,8 +1318,9 @@ export async function runAgentAutonomous({
   }
 
   if (isEmptyPiOutput() && !modelOverride && piModel && !piModel.startsWith("groq/")) {
-    const fallbackModel = process.env.PI_FALLBACK_MODEL || "gemini-3.8-flash-tiered";
-    if (fallbackModel && fallbackModel !== piModel) {
+    const fallbackModel = process.env.PI_FALLBACK_MODEL || '';
+    const fallbackTarget = resolvePiCliTarget(resolvedPiProvider, fallbackModel);
+    if (fallbackModel && fallbackModel !== piModel && (await getAllPiProviderModels()).some((m) => m.id === `${fallbackTarget.provider}/${fallbackTarget.model}`)) {
       console.warn(`[Dispatcher] Subagent Pi terus membalas kosong. Beralih ke fallback ${fallbackModel}...`);
       piParser = createPiEventParser();
       res = await runProcess({

@@ -15,6 +15,8 @@ import {
   MAX_TIMEOUT_MS,
 } from "./config/env.js";
 import { createPiEventParser } from "./services/pi-event-parser.js";
+import { resolvePiCliTarget } from './services/model-catalog.js';
+
 const CONFIG_FILE = path.join(DATA_DIR, "github_poller.json");
 
 let pollerInterval = null;
@@ -122,7 +124,8 @@ INSTRUKSI PENGERJAAN:
     if (isGroqModel) {
       args.unshift("--provider", "groq", "--model", activeModel.replace(/^groq\//, ""));
     } else {
-      args.unshift("--provider", process.env.PI_PROVIDER || "local-pi", "--model", activeModel);
+      const target = resolvePiCliTarget(process.env.PI_PROVIDER, activeModel);
+      args.unshift('--provider', target.provider, '--model', target.model);
     }
   }
 

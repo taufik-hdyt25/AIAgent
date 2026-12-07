@@ -247,7 +247,7 @@
                 </select>
               </div>
               <p class="form-help" style="margin-top: 6px;">
-                <strong>pi</strong>: tool-calling ke endpoint OpenAI-compatible (AIconnect/LiteLLM/Ollama).
+                <strong>pi</strong>: memakai provider yang login langsung melalui Pi (atau profil OpenAI-compatible khusus).
                 <strong>commandcode</strong>: menjalankan <code>cmd -p ... --yolo</code> memakai akun/plan Command Code.
               </p>
             </div>
@@ -275,38 +275,7 @@
 
             <!-- Model Default untuk Pi CLI -->
             <div class="form-group" id="groupPiModel">
-              <p class="form-help" style="margin-bottom: 10px;">Provider Pi aktif: <strong id="piActiveProviderSummary">memuat...</strong>. <a href="#piProviderSection">Kelola provider</a> · <a href="#cpaSection">Login akun AIconnect</a></p>
-              <!-- Link Server Pi & Get Model Box -->
-              <div style="background: rgba(16, 185, 129, 0.07); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 12px; margin-bottom: 12px;">
-                <div class="label-row" style="margin-bottom: 6px;">
-                  <label for="piServerUrl" class="form-label" style="color: #34d399; font-weight: 600; font-size: 0.82rem; margin-bottom: 0;">
-                    🔗 URL ENDPOINT PROVIDER AKTIF
-                  </label>
-                  <span class="label-hint" style="color: #10b981;">Endpoint Pi / LiteLLM / Ollama</span>
-                </div>
-                <div style="display: flex; gap: 8px;">
-                  <input 
-                    type="text" 
-                    id="piServerUrl" 
-                    class="form-input font-mono" 
-                    placeholder="Contoh: http://192.168.1.50:8000/v1 atau link Pi kamu"
-                    style="flex: 1; font-size: 0.85rem; padding: 7px 10px;"
-                  >
-                  <button 
-                    type="button" 
-                    id="btnGetPiModels" 
-                    style="font-size: 0.82rem; padding: 7px 14px; white-space: nowrap; background: #059669; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 5px; box-shadow: 0 2px 4px rgba(0,0,0,0.2);"
-                  >
-                    <span>📥 Get Model</span>
-                  </button>
-                </div>
-                <div style="margin-top: 6px;">
-                  <span style="font-size: 0.74rem; color: #94a3b8;">
-                    <strong>Get Model</strong> langsung menyinkronkan URL dan daftar model ke provider Pi aktif, serta dapat mengganti model default. Pastikan URL dan API key benar.
-                  </span>
-                </div>
-              </div>
-
+              <p class="form-help" style="margin-bottom: 10px;">Provider Pi aktif: <strong id="piActiveProviderSummary">memuat...</strong>. <a href="#piProviderSection">Kelola profil</a> · <a href="#piAuthSection">Login provider Pi</a></p>
               <div class="label-row">
                 <label for="piModel" class="form-label">DEFAULT MODEL (PI CODING AGENT CLI)</label>
                 <span class="label-hint">Dapat diganti per chat via /model</span>
@@ -331,13 +300,13 @@
               <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
                 <div style="padding: 8px 10px; border-radius: 6px; background: rgba(15,23,42,0.5); border: 1px solid rgba(148,163,184,0.16);">
                   <div style="font-size: 0.75rem; font-weight: 600; color: #60a5fa; margin-bottom: 6px;">💻 Agent Coder</div>
-                  <input type="text" id="piCoderProvider" class="form-input font-mono" placeholder="a2-codex" style="font-size: 0.8rem; padding: 6px 8px; margin-bottom: 6px;">
-                  <input type="text" id="piCoderModel" class="form-input font-mono" placeholder="gemini-4-hydrogen-xhigh" style="font-size: 0.8rem; padding: 6px 8px;">
+                  <input type="text" id="piCoderProvider" class="form-input font-mono" placeholder="openai-codex" style="font-size: 0.8rem; padding: 6px 8px; margin-bottom: 6px;">
+                  <input type="text" id="piCoderModel" class="form-input font-mono" placeholder="gpt-5.6-luna" style="font-size: 0.8rem; padding: 6px 8px;">
                 </div>
                 <div style="padding: 8px 10px; border-radius: 6px; background: rgba(15,23,42,0.5); border: 1px solid rgba(148,163,184,0.16);">
                   <div style="font-size: 0.75rem; font-weight: 600; color: #f472b6; margin-bottom: 6px;">✍️ Agent Writer</div>
-                  <input type="text" id="piWriterProvider" class="form-input font-mono" placeholder="a2-codex" style="font-size: 0.8rem; padding: 6px 8px; margin-bottom: 6px;">
-                  <input type="text" id="piWriterModel" class="form-input font-mono" placeholder="gemini-3-flash" style="font-size: 0.8rem; padding: 6px 8px;">
+                  <input type="text" id="piWriterProvider" class="form-input font-mono" placeholder="openai-codex" style="font-size: 0.8rem; padding: 6px 8px; margin-bottom: 6px;">
+                  <input type="text" id="piWriterModel" class="form-input font-mono" placeholder="gpt-5.6-luna" style="font-size: 0.8rem; padding: 6px 8px;">
                 </div>
               </div>
             </div>
@@ -353,7 +322,7 @@
                 </button>
               </div>
               <p style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 0.75rem;">
-                Katalog AiConnect menggabungkan semua provider terhubung (Codex, Antigravity, dll.) dan tersedia di Pi CLI. Daftar ini mengatur tampilan dropdown Web &amp; Telegram (<code style="color: #38bdf8;">/model</code>), bukan pembatas keamanan. Refresh / Get Model tetap mempertahankan pilihan tampilanmu.
+                Model diambil dari katalog Pi dan profil custom yang terdaftar. Daftar ini mengatur tampilan dropdown Web &amp; Telegram (<code style="color: #38bdf8;">/model</code>), bukan pembatas keamanan.
               </p>
               
               <!-- Chips Container -->
@@ -402,13 +371,13 @@
             </div>
           </div>
           <div class="card-body">
-            <p class="form-help" style="margin-bottom: 12px;"><strong>a2-codex</strong> mengarah ke AIconnect/AIClient2API; <strong>local-pi</strong> adalah nama profil umum. Akun AI dikelola melalui dashboard AIconnect.</p>
+            <p class="form-help" style="margin-bottom: 12px;">Provider bawaan Pi (seperti <strong>openai-codex</strong>) menggunakan login di bawah. Profil custom di sini hanya untuk endpoint OpenAI-compatible milik Anda.</p>
             <div style="padding: 10px 12px; margin-bottom: 12px; border: 1px solid rgba(245,158,11,0.35); background: rgba(245,158,11,0.08); border-radius: 8px; font-size: 0.78rem; color: #fcd34d; line-height: 1.5;">
               <strong>Tips:</strong> ID provider otomatis dinormalisasi menjadi huruf kecil. Contoh <code>Deepseek</code> menjadi <code>deepseek</code>, sehingga tidak terjadi konflik model ambigu. Model akan dipakai dengan format aman <code>provider/model</code>.
             </div>
             <div class="label-row" style="margin-bottom: 0.5rem;">
               <label class="form-label">PROFIL TERDAFTAR</label>
-              <span class="label-hint" id="piProviderDefaultBadge">Default: local-pi</span>
+              <span class="label-hint" id="piProviderDefaultBadge">Default: openai-codex</span>
             </div>
             <div id="piProvidersList" style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 1.25rem;"></div>
 
@@ -419,11 +388,11 @@
               </div>
 
               <div style="display: flex; gap: 8px; margin-bottom: 8px;">
-                <input type="text" id="piProviderId" class="form-input font-mono" placeholder="ID provider (contoh: local-pi, deepseek, openrouter)" style="flex: 1;">
+                <input type="text" id="piProviderId" class="form-input font-mono" placeholder="ID provider (contoh: deepseek, openrouter)" style="flex: 1;">
                 <input type="text" id="piProviderName" class="form-input" placeholder="Nama tampilan (opsional)" style="flex: 1;">
               </div>
 
-              <input type="text" id="piProviderBaseUrl" class="form-input font-mono" placeholder="Base URL (contoh: http://127.0.0.1:8317/v1)" style="width: 100%; margin-bottom: 8px;">
+              <input type="text" id="piProviderBaseUrl" class="form-input font-mono" placeholder="Base URL (contoh: https://api.deepseek.com/v1)" style="width: 100%; margin-bottom: 8px;">
 
               <div style="display: flex; gap: 8px; margin-bottom: 8px;">
                 <select id="piProviderApi" class="form-select font-mono" style="flex: 1;">
@@ -453,131 +422,34 @@ model-id-lain | Nama Model" style="width: 100%; margin-bottom: 8px; resize: vert
           </div>
         </div>
 
-        <!-- SECTION: AIconnect / AIClient2API Account Login -->
-        <div class="card" data-section="ai" id="cpaSection">
+        <!-- SECTION: Pi provider login -->
+        <section class="card" data-section="ai" id="piAuthSection" aria-labelledby="piAuthTitle">
           <div class="card-header">
-            <div class="card-icon amber">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2a10 10 0 1 0 10 10"></path>
-                <path d="M12 6v6l4 2"></path>
-              </svg>
-            </div>
+            <div class="card-icon amber">🔐</div>
             <div>
-              <h2 class="card-title">3. Akun AIconnect</h2>
-              <p class="card-description">Kelola login provider AI langsung dari Web Settings. OAuth diproses oleh CLIProxy/AIconnect di backend, tanpa perlu membuka dashboard AIconnect.</p>
+              <h2 class="card-title" id="piAuthTitle">3. Login Provider Pi</h2>
+              <p class="card-description">Gunakan akun yang didukung Pi. Token disimpan di server dan tidak ditampilkan di browser.</p>
             </div>
           </div>
           <div class="card-body">
-            <div class="label-row" style="margin-bottom: 0.75rem;">
-              <label class="form-label">STATUS GATEWAY</label>
-              <span class="badge" id="cpaStatusBadge">Memeriksa...</span>
+            <div id="piAuthAccounts" aria-live="polite" style="margin-bottom: 12px;">Memuat status provider…</div>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+              <label for="piAuthProvider" class="form-label" style="margin: 0;">PROVIDER</label>
+              <select id="piAuthProvider" class="form-select font-mono" style="flex: 1; min-width: 160px;"></select>
+              <button type="button" id="btnPiLogin" class="btn btn-primary">Login</button>
+              <button type="button" id="btnPiRefresh" class="btn btn-secondary">Refresh status</button>
             </div>
-            <p id="cpaStatusText" style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 1rem;">-</p>
-            <div class="label-row" style="margin-bottom: 0.5rem;">
-              <label class="form-label">PROVIDER AICONNECT AKTIF</label>
-              <span class="label-hint">Sumber: gateway AIconnect</span>
-            </div>
-            <div id="cpaActiveProviders" style="display:flex; flex-wrap:wrap; gap:6px; min-height:28px; margin-bottom:12px;"><span class="form-help">Memuat provider...</span></div>
-            <p class="form-help" style="margin: -4px 0 12px;">Provider diambil dari kredensial aktif AIconnect. Gunakan tombol hapus di daftar kredensial untuk menghapus akun tertentu.</p>
-
-            <div style="display: flex; gap: 8px; margin-bottom: 10px;">
-              <select id="cpaProvider" class="form-select font-mono" style="flex: 1;">
-                <option value="antigravity">Antigravity</option>
-                <option value="claude">Claude Code</option>
-                <option value="codex">OpenAI Codex</option>
-              </select>
-              <button type="button" id="btnCpaLogin" style="font-size: 0.82rem; padding: 7px 14px; white-space: nowrap; background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600;">
-                🔐 Login Provider
-              </button>
-              <button type="button" id="btnCpaRefresh" style="font-size: 0.82rem; padding: 7px 12px; white-space: nowrap; background: none; color: #94a3b8; border: 1px solid rgba(148,163,184,0.3); border-radius: 6px; cursor: pointer;">
-                ⟳ Refresh
-              </button>
-              <button type="button" id="btnCpaSyncModels" style="font-size: 0.82rem; padding: 7px 12px; white-space: nowrap; background: rgba(5,150,105,0.15); color: #34d399; border: 1px solid rgba(52,211,153,0.4); border-radius: 6px; cursor: pointer;">
-                ⇄ Sync Model
-              </button>
-              <button type="button" id="btnManageCredentials" style="font-size: 0.82rem; padding: 7px 12px; white-space: nowrap; background: rgba(99,102,241,0.15); color: #a5b4fc; border: 1px solid rgba(99,102,241,0.4); border-radius: 6px; cursor: pointer;">
-                👥 Kredensial AIconnect
-              </button>
-            </div>
-
-            <div id="cpaLoginBox" style="display: none; padding: 12px; background: rgba(37,99,235,0.08); border: 1px solid rgba(37,99,235,0.25); border-radius: 8px; margin-bottom: 10px;">
-              <p style="font-size: 0.8rem; color: #cbd5e1; margin-bottom: 8px;">
-                1. Klik URL di bawah, login akun subscription-mu.<br>
-                2. Setelah login, browser akan diarahkan ke <code>localhost:&lt;port&gt;</code> dan mungkin gagal memuat.<br>
-                3. <strong>Copy URL lengkap dari address bar</strong> (mengandung <code>code=</code> dan <code>state=</code>), tempel di bawah, lalu kirim.
-              </p>
-              <a id="cpaAuthUrl" href="#" target="_blank" rel="noopener" style="font-size: 0.8rem; color: #60a5fa; word-break: break-all; display: block; margin-bottom: 10px;">-</a>
-
-              <div class="label-row" style="margin-bottom: 4px;">
-                <label class="form-label" style="font-size: 0.78rem;">TEMPEL URL CALLBACK</label>
+            <div id="piAuthFlowBox" hidden style="margin-top: 14px; padding: 12px; border: 1px solid rgba(148,163,184,0.3); border-radius: 8px;">
+              <p id="piAuthMessage" class="form-help" role="status" aria-live="polite"></p>
+              <a id="piAuthLink" target="_blank" rel="noopener noreferrer" hidden style="display: block; margin: 8px 0; color: #60a5fa;">Buka halaman login provider</a>
+              <label id="piAuthPromptLabel" class="form-label" for="piAuthAnswer"></label>
+              <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                <input id="piAuthAnswer" class="form-input font-mono" type="text" autocomplete="off" aria-label="Jawaban login Pi" style="flex: 1; min-width: 180px;">
+                <button type="button" id="btnPiSubmit" class="btn btn-primary">Kirim jawaban</button>
               </div>
-              <div style="display: flex; gap: 6px;">
-                <input type="text" id="cpaCallbackUrl" class="form-input font-mono" placeholder="http://localhost:xxxxx/oauth-callback?state=...&code=..." style="flex: 1; font-size: 0.8rem;">
-                <button type="button" id="btnCpaSubmitCallback" style="font-size: 0.8rem; padding: 6px 14px; white-space: nowrap; background: #059669; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600;">
-                  Kirim Callback
-                </button>
-              </div>
-              <p id="cpaOAuthStatus" style="font-size: 0.78rem; color: #94a3b8; margin-top: 8px;">Belum ada proses login.</p>
             </div>
           </div>
-        </div>
-
-        <!-- SECTION: Metode Autentikasi (OAuth vs API Key) -->
-        <div class="card" data-section="ai">
-          <div class="card-header">
-            <div class="card-icon amber">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
-              </svg>
-            </div>
-            <div>
-              <h2 class="card-title">4. API Key Endpoint Pi</h2>
-              <p class="card-description">Key untuk mengakses endpoint model aktif; login akun AI dikelola melalui dashboard AIconnect.</p>
-            </div>
-          </div>
-
-          <div class="card-body">
-            <!-- Autentikasi Server Pi -->
-            <div class="form-group">
-              <div class="label-row">
-                <label class="form-label">KONFIGURASI SERVER PI</label>
-                <span class="badge" id="badgePiServerKey">Memeriksa...</span>
-              </div>
-              <p class="form-help" style="margin-bottom: 14px;">
-                Digunakan saat engine <strong>Pi Coding Agent CLI</strong> memakai server Pi lokal (LiteLLM / Ollama / OpenAI-compatible). Atur link server pada bagian <strong>Engine &amp; Model AI</strong> di atas.
-              </p>
-
-              <!-- Input PI_SERVER_API_KEY -->
-              <div class="api-key-box" id="boxPiServerApiKey">
-                <div class="label-row">
-                  <label for="piServerApiKey" class="form-label">API KEY (OPSIONAL UNTUK PI)</label>
-                  <span class="label-hint">Opsional</span>
-                </div>
-                <div class="input-action-wrapper">
-                  <input 
-                    type="password" 
-                    id="piServerApiKey" 
-                    name="PI_SERVER_API_KEY" 
-                    class="form-input font-mono" 
-                    placeholder="Kosongkan jika server Pi tidak memerlukan autentikasi"
-                    autocomplete="off"
-                    spellcheck="false"
-                  >
-                  <button type="button" class="btn-icon" id="togglePiServerKey" title="Tampilkan / Sembunyikan Key" aria-label="Toggle Pi Server Key visibility">
-                    <svg id="eyePiServerIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                      <circle cx="12" cy="12" r="3"></circle>
-                    </svg>
-                  </button>
-                </div>
-                <div class="form-help">
-                  Isi API Key hanya jika server Pi Anda diproteksi oleh bearer token atau autentikasi custom.
-                </div>
-              </div>
-            </div>
-
-          </div>
-        </div>
+        </section>
 
         <!-- SECTION: Full Automation (GitHub Issue & Server Deployment) -->
         <div class="card" data-section="automation">
@@ -1113,26 +985,6 @@ model-id-lain | Nama Model" style="width: 100%; margin-bottom: 8px; resize: vert
 
   <!-- Toast Notification Container -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
-
-  <!-- Modal: Kelola Kredensial AIconnect -->
-  <div id="credModal" class="modal-overlay hidden" aria-hidden="true">
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="credModalTitle">
-      <div class="modal-header">
-        <div>
-          <h3 id="credModalTitle">Kelola Kredensial AIconnect</h3>
-          <p>Akun Antigravity / Claude / Codex yang terhubung ke gateway.</p>
-        </div>
-        <button type="button" id="credModalClose" class="modal-close" aria-label="Tutup">&times;</button>
-      </div>
-      <div class="modal-body">
-        <div id="credList" class="cred-list"></div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" id="credRefreshBtn" class="btn btn-secondary">⟳ Refresh</button>
-        <button type="button" id="credLoginBtn" class="btn btn-primary">🔐 Login Baru</button>
-      </div>
-    </div>
-  </div>
 
   <script src="/app.js"></script>
 </body>
