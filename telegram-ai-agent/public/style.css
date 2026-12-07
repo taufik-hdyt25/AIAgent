@@ -133,12 +133,17 @@
   transform: rotate(180deg);
 }
 
+#piAuthSection.pi-auth-dropdown-open {
+  position: relative;
+  z-index: 500;
+}
+
 .pi-auth-dropdown-menu {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
   right: 0;
-  z-index: 40;
+  z-index: 999;
   max-height: 240px;
   overflow-y: auto;
   padding: 4px;
@@ -1158,6 +1163,20 @@ input:checked + .slider::before {
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(99, 102, 241, 0.08);
   overflow: hidden;
   animation: modalCardIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.modal-card--confirm {
+  width: min(440px, 100%);
+}
+
+.btn-danger {
+  background: #dc2626;
+  color: #fff;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+}
+
+.btn-danger:hover {
+  background: #b91c1c;
 }
 
 .modal-header {

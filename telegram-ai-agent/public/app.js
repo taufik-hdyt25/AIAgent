@@ -679,10 +679,56 @@ if (btnAddAllowedModel && inputNewModelId) {
   });
 }
 
+const confirmModal = document.getElementById('confirmModal');
+const confirmModalTitle = document.getElementById('confirmModalTitle');
+const confirmModalMessage = document.getElementById('confirmModalMessage');
+const confirmModalOk = document.getElementById('confirmModalOk');
+const confirmModalCancel = document.getElementById('confirmModalCancel');
+const confirmModalClose = document.getElementById('confirmModalClose');
+
+function showConfirmModal({ title = "Konfirmasi", message = "", confirmText = "Lanjutkan", cancelText = "Batal", danger = false } = {}) {
+  if (!confirmModal || !confirmModalOk || !confirmModalCancel || !confirmModalMessage) {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    if (confirmModalTitle) confirmModalTitle.textContent = title;
+    confirmModalMessage.textContent = message;
+    confirmModalOk.textContent = confirmText;
+    confirmModalCancel.textContent = cancelText;
+    confirmModalOk.className = danger ? "btn btn-danger" : "btn btn-primary";
+    confirmModal.classList.remove("hidden");
+
+    const cleanup = (result) => {
+      confirmModal.classList.add("hidden");
+      confirmModalOk.removeEventListener("click", onConfirm);
+      confirmModalCancel.removeEventListener("click", onCancel);
+      confirmModalClose?.removeEventListener("click", onCancel);
+      confirmModal.removeEventListener("click", onBackdrop);
+      document.removeEventListener("keydown", onKeydown);
+      resolve(result);
+    };
+    const onConfirm = () => cleanup(true);
+    const onCancel = () => cleanup(false);
+    const onBackdrop = (e) => { if (e.target === confirmModal) cleanup(false); };
+    const onKeydown = (e) => { if (e.key === "Escape") cleanup(false); };
+
+    confirmModalOk.addEventListener("click", onConfirm);
+    confirmModalCancel.addEventListener("click", onCancel);
+    confirmModalClose?.addEventListener("click", onCancel);
+    confirmModal.addEventListener("click", onBackdrop);
+    document.addEventListener("keydown", onKeydown);
+    confirmModalOk.focus();
+  });
+}
+
 if (btnResetDefaultModels) {
   btnResetDefaultModels.addEventListener("click", async () => {
     const { engine, label } = getActiveEngineKey();
-    if (confirm(`Tampilkan semua model dari katalog provider untuk ${label}?`)) {
+    if (await showConfirmModal({
+      title: "Reset Daftar Model",
+      message: `Tampilkan semua model dari katalog provider untuk ${label}?`,
+      confirmText: "Ya, Tampilkan Semua",
+    })) {
       await resetAllowedModels(engine);
     }
   });
@@ -929,7 +975,11 @@ async function savePiProviderFromUi() {
 }
 
 async function setDefaultPiProvider(id) {
-  if (!confirm(`Aktifkan profil '${id}'? Endpoint dan model default dapat berubah langsung, termasuk pilihan model per pengguna.`)) return;
+  if (!await showConfirmModal({
+    title: "Aktifkan Provider Default",
+    message: `Aktifkan profil '${id}'? Endpoint dan model default dapat berubah langsung, termasuk pilihan model per pengguna.`,
+    confirmText: "Aktifkan",
+  })) return;
   try {
     const res = await fetch("/api/pi-providers", {
       method: "POST",
@@ -951,7 +1001,12 @@ async function setDefaultPiProvider(id) {
 }
 
 async function deletePiProviderFromUi(id) {
-  if (!confirm(`Hapus provider '${id}' dari models.json?`)) return;
+  if (!await showConfirmModal({
+    title: "Hapus Provider",
+    message: `Hapus provider '${id}' dari models.json?`,
+    confirmText: "Hapus",
+    danger: true,
+  })) return;
   try {
     const res = await fetch("/api/pi-providers", {
       method: "POST",
@@ -980,6 +1035,7 @@ if (btnNewPiProvider) {
 }
 
 // Pi manages provider credentials on the server; this page receives status only.
+const piAuthSection = document.getElementById('piAuthSection');
 const piAuthProvider = document.getElementById('piAuthProvider');
 const piAuthProviderDropdown = document.getElementById('piAuthProviderDropdown');
 const piAuthProviderTrigger = document.getElementById('piAuthProviderTrigger');
@@ -991,6 +1047,7 @@ let piAuthProvidersCache = [];
 function setPiAuthDropdownOpen(open) {
   if (!piAuthProviderDropdown || !piAuthProviderTrigger || !piAuthProviderMenu) return;
   piAuthProviderDropdown.classList.toggle('open', open);
+  piAuthSection?.classList.toggle('pi-auth-dropdown-open', open);
   piAuthProviderTrigger.setAttribute('aria-expanded', open ? 'true' : 'false');
   piAuthProviderMenu.hidden = !open;
 }
@@ -1306,7 +1363,11 @@ async function loadDeployProjects() {
 }
 
 async function updateProjectFromList(project, button) {
-  if (!window.confirm(`Update / build project ${project}?\n\nHanya project ini yang akan di-pull dari GitHub, lalu install/build jika ada perubahan.`)) return;
+  if (!await showConfirmModal({
+    title: "Update / Build Project",
+    message: `Update / build project ${project}?\n\nHanya project ini yang akan di-pull dari GitHub, lalu install/build jika ada perubahan.`,
+    confirmText: "Update / Build",
+  })) return;
   button.disabled = true;
   button.textContent = "Updating...";
   try {
@@ -1326,7 +1387,11 @@ async function runSelectedProjectUpdate(restartOnly = false) {
   const project = projectDeploySelect?.value;
   if (!project) return showToast("Pilih project di folder /projects terlebih dahulu.", "error");
   const action = restartOnly ? "restart" : "pull, build/deploy, dan restart";
-  if (!window.confirm(`Jalankan ${action} untuk project ${project}?`)) return;
+  if (!await showConfirmModal({
+    title: restartOnly ? "Restart Project" : "Deploy Project",
+    message: `Jalankan ${action} untuk project ${project}?`,
+    confirmText: restartOnly ? "Restart" : "Jalankan",
+  })) return;
   const button = restartOnly ? btnRestartService : btnApplyUpdate;
   button.disabled = true;
   try {
@@ -1386,7 +1451,11 @@ async function checkProjectUpdate() {
 
 async function applyProjectUpdate() {
   if (!btnApplyUpdate) return;
-  if (!window.confirm("Pull kode terbaru, install/build, lalu restart service sekarang?")) return;
+  if (!await showConfirmModal({
+    title: "Apply Update",
+    message: "Pull kode terbaru, install/build, lalu restart service sekarang?",
+    confirmText: "Update & Restart",
+  })) return;
   btnApplyUpdate.disabled = true;
   try {
     const project = projectDeploySelect?.value;
@@ -1404,7 +1473,12 @@ async function applyProjectUpdate() {
 }
 
 async function restartProjectService() {
-  if (!btnRestartService || !window.confirm("Restart service project sekarang?")) return;
+  if (!btnRestartService || !await showConfirmModal({
+    title: "Restart Service",
+    message: "Restart service project sekarang?",
+    confirmText: "Restart",
+    danger: true,
+  })) return;
   btnRestartService.disabled = true;
   try {
     const project = projectDeploySelect?.value;
