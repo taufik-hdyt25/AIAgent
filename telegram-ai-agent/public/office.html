@@ -1196,10 +1196,10 @@
       const a = agents[id];
       if (!a) return;
       document.getElementById("inspectorBody").innerHTML = `
-        <div style="font-weight:700;font-size:14px;margin-bottom:4px;">${a.roleTitle}</div>
-        <div style="font-family:monospace;font-size:11px;color:#38bdf8;margin-bottom:6px;">${a.modelLabel}</div>
-        <div>Status: <strong>${a.state.toUpperCase()}</strong></div>
-        <div style="margin-top:6px;color:#94a3b8;">Tugas terakhir:<br>${a.lastTask}</div>
+        <div style="font-weight:700;font-size:14px;margin-bottom:4px;">${escapeHtml(a.roleTitle)}</div>
+        <div style="font-family:monospace;font-size:11px;color:#38bdf8;margin-bottom:6px;">${escapeHtml(a.modelLabel)}</div>
+        <div>Status: <strong>${escapeHtml(a.state.toUpperCase())}</strong></div>
+        <div style="margin-top:6px;color:#94a3b8;">Tugas terakhir:<br>${escapeHtml(a.lastTask)}</div>
       `;
     }
     selectAgent("ceo");
@@ -1272,7 +1272,7 @@
         }
         const feed = document.getElementById("activityFeed");
         if (Array.isArray(o.events) && o.events.length) {
-          feed.innerHTML = o.events.map((e) => `<div class="feed-item ${e.role || ''}">${e.text}</div>`).join("");
+          feed.innerHTML = o.events.map((e) => `<div class="feed-item ${escapeHtml(e.role)}">${escapeHtml(e.text)}</div>`).join("");
           const latest = o.events[0];
           const latestKey = latest.key || latest.text;
           if (!window.__officeInitDone) {
