@@ -69,8 +69,24 @@ export async function getActivePiProviderModels() {
   return [];
 }
 
+export async function getAllPiProviderModels() {
+  const providers = await import("../services/pi-provider-service.js").then(({ listPiProviders }) => listPiProviders());
+  const seen = new Set();
+  const merged = [];
+  for (const provider of providers) {
+    const models = provider.models || [];
+    for (const model of models) {
+      const entry = normalizeModelEntry(model, provider.name || provider.id);
+      if (!entry || seen.has(entry.id.toLowerCase())) continue;
+      seen.add(entry.id.toLowerCase());
+      merged.push({ ...entry, provider: provider.id, providerName: provider.name || provider.id });
+    }
+  }
+  return merged;
+}
+
 export async function getModelList() {
-  // Model selalu mengikuti provider yang sedang aktif (PI_PROVIDER).
+  // Model default tetap mengikuti provider aktif untuk kompatibilitas konfigurasi lama.
   const providerModels = await getActivePiProviderModels();
   const provider = await getPiProviderRaw(process.env.PI_PROVIDER || "local-pi");
   if (provider || providerModels.length > 0) return providerModels;

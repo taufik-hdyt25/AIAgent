@@ -80,6 +80,7 @@ import {
   loadCustomModels,
   saveCustomModels,
   normalizePiUrl,
+  getAllPiProviderModels,
 } from "./config/models.js";
 import { syncPiModelDirectly, syncCpaModelsIfActive } from "./services/pi-service.js";
 import { hasCustomSelection, visibleCatalog, unifiedModelUrl } from "./services/model-catalog.js";
@@ -1118,8 +1119,8 @@ events: events.slice(-25).reverse(),
         const autonomyConfig = await getAutonomyConfig();
         const dockerStatus = await getDockerContainers();
         const activeProviderId = process.env.PI_PROVIDER || "local-pi";
-        const piModelOptions = await getModelList();
-        const activeCustomPiModels = piModelOptions;
+        const activeCustomPiModels = await getModelList();
+        const piModelOptions = await getAllPiProviderModels();
 
         return sendJson(200, {
           ok: true,
@@ -1159,8 +1160,9 @@ events: events.slice(-25).reverse(),
             piModels: activeCustomPiModels,
           },
           options: {
-            piModels: piModelOptions,
-            piModelCatalog: (await getPiProviderRaw(activeProviderId))?.models || [],
+            piModels: activeCustomPiModels,
+            piAllModels: piModelOptions,
+            piModelCatalog: piModelOptions,
           },
           system: {
             platform: os.platform(),
@@ -1288,6 +1290,7 @@ events: events.slice(-25).reverse(),
             providers: await listPiProviders(),
             defaultProvider: process.env.PI_PROVIDER || "local-pi",
             piModels: await getModelList(),
+            piAllModels: await getAllPiProviderModels(),
             piModel: process.env.PI_MODEL || "",
           });
         }
@@ -1330,6 +1333,7 @@ events: events.slice(-25).reverse(),
             providers: await listPiProviders(),
             defaultProvider: id,
             piModels: await getModelList(),
+            piAllModels: await getAllPiProviderModels(),
             piModel: process.env.PI_MODEL || "",
           });
         }
@@ -1368,6 +1372,7 @@ events: events.slice(-25).reverse(),
           providers: await listPiProviders(),
           defaultProvider: activeId,
           piModels: await getModelList(),
+          piAllModels: await getAllPiProviderModels(),
           piModel: process.env.PI_MODEL || "",
         });
       } catch (err) {

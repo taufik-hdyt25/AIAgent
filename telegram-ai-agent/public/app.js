@@ -255,7 +255,7 @@ async function loadSettings() {
     // Populate Pi Models Select
     if (piModelSelect) {
       piModelSelect.innerHTML = "";
-      for (const m of (availableOptions.piModels || [])) {
+      for (const m of (availableOptions.piAllModels || availableOptions.piModels || [])) {
         const opt = document.createElement("option");
         opt.value = m.id;
         opt.textContent = `${m.name} ${m.badge ? `[${m.badge}]` : ""}`;
@@ -562,7 +562,7 @@ function applyPiModelOptions(models, selectedId) {
   for (const m of availableOptions.piModels) {
     const opt = document.createElement("option");
     opt.value = m.id;
-    opt.textContent = `${m.name}${m.badge ? ` [${m.badge}]` : ""}`;
+    opt.textContent = `${m.providerName ? `[${m.providerName}] ` : ""}${m.name}${m.badge ? ` [${m.badge}]` : ""}`;
     piModelSelect.appendChild(opt);
   }
 
@@ -902,7 +902,7 @@ async function savePiProviderFromUi() {
       piProviderDefaultBadge.textContent = `Default: ${data.defaultProvider || "local-pi"}`;
     }
     renderPiProviders();
-    if (Array.isArray(data.piModels)) applyPiModelOptions(data.piModels, data.piModel);
+    if (Array.isArray(data.piAllModels || data.piModels)) applyPiModelOptions(data.piAllModels || data.piModels, data.piModel);
     showToast(data.message || "Provider disimpan!", "success");
   } catch (err) {
     showToast(`Gagal: ${err.message}`, "error");
@@ -926,7 +926,7 @@ async function setDefaultPiProvider(id) {
       piProviderDefaultBadge.textContent = `Default: ${data.defaultProvider || id}`;
     }
     renderPiProviders();
-    if (Array.isArray(data.piModels)) applyPiModelOptions(data.piModels, data.piModel);
+    if (Array.isArray(data.piAllModels || data.piModels)) applyPiModelOptions(data.piAllModels || data.piModels, data.piModel);
     const activeProvider = piProvidersCache.find((p) => p.id === id);
     if (piServerUrlInput && activeProvider?.baseUrl) piServerUrlInput.value = activeProvider.baseUrl;
     showToast(data.message || "Provider default diubah.", "success");

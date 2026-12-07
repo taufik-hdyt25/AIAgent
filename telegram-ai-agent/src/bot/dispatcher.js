@@ -22,9 +22,11 @@ import {
 } from "../services/sandbox-service.js";
 import { createPiEventParser } from "../services/pi-event-parser.js";
 import { repairPiSession, sanitizePiSession, shrinkPiSessionForContext, isContextOverflowMessage } from "../services/pi-service.js";
+import { listPiProviders } from "../services/pi-provider-service.js";
 import {
   getUserConversationId,
   getUserPiModel,
+  getUserPiModelSelection,
   isPiSessionStarted,
   markPiSessionStarted,
   getUserActiveProject,
@@ -105,6 +107,12 @@ import {
   detectUnverifiedClaims,
   scheduleAgentRestart,
 } from "../services/delivery-service.js";
+
+async function resolveModelProvider(modelId, fallbackProvider = "local-pi") {
+  const providers = await listPiProviders().catch(() => []);
+  const match = providers.find((provider) => (provider.models || []).some((model) => (typeof model === "string" ? model : model?.id) === modelId));
+  return match?.id || fallbackProvider;
+}
 
 export function parseTagPayload(raw) {
   const text = String(raw || "").trim();
@@ -286,6 +294,7 @@ PANDUAN EKSEKUSI & PENANGANAN FILE:
 
     const useCmd = isCommandCodeEngine(engineOverride || getEngine());
     const userModel = await getUserPiModel(userId);
+    const selectedModel = await getUserPiModelSelection(userId);
 
     const currentQueueLen = getQueueLength();
     const deferredList = getDeferredProjects();
@@ -611,9 +620,10 @@ ${userMessage}
           userMessage,
           targetProject,
           modelOverride,
+          selectedModel,
         });
-        const piProvider = specialist.provider || process.env.PI_PROVIDER || "local-pi";
         const piModel = modelOverride || specialist.model || userModel || await getUserPiModel(userId);
+        const piProvider = await resolveModelProvider(piModel, specialist.provider || process.env.PI_PROVIDER || "local-pi");
         const effectivePiSessionId = specialist.role === "default" ? scopedPiSessionId : `${scopedPiSessionId}-${specialist.role}`;
         const routedPrompt = specialist.systemHint ? `${specialist.systemHint}
 
@@ -1213,6 +1223,7 @@ export async function runAgentAutonomous({
 
   const binToRun = PI_BIN;
   const piModel = modelOverride || (userId ? await getUserPiModel(userId) : (process.env.PI_MODEL || DEFAULT_PI_MODEL));
+  const resolvedPiProvider = await resolveModelProvider(piModel, process.env.PI_PROVIDER || "local-pi");
   const buildPiArgs = (promptText, modelId = piModel) => {
     const args = ["--mode", "json", "-p", promptText, "--approve"];
     if (disableTools) args.push("--no-session", "--no-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates");
@@ -1226,7 +1237,7 @@ export async function runAgentAutonomous({
       if (isGroqModel) {
         args.unshift("--provider", "groq", "--model", modelId.replace(/^groq\//, ""));
       } else {
-        args.unshift("--provider", process.env.PI_PROVIDER || "local-pi", "--model", modelId);
+        args.unshift("--provider", modelId === piModel ? resolvedPiProvider : process.env.PI_PROVIDER || "local-pi", "--model", modelId);
       }
     }
     return args;

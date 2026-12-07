@@ -1,5 +1,5 @@
 import { InlineKeyboard } from "grammy";
-import { getModelList } from "../../config/models.js";
+import { getAllPiProviderModels } from "../../config/models.js";
 import {
   getUserPiModel,
   setUserPiModel,
@@ -11,7 +11,7 @@ export function registerModelHandlers(bot) {
   bot.command(["model", "models"], async (ctx) => {
     const arg = ctx.match?.trim();
     const userId = ctx.from?.id;
-    const modelList = await getModelList();
+    const modelList = await getAllPiProviderModels();
     const currentModel = await getUserPiModel(userId);
 
     if (arg) {
@@ -48,7 +48,7 @@ export function registerModelHandlers(bot) {
         ? `\n_Menampilkan 30 dari ${modelList.length} model. Ketik /model <id> untuk memilih model lainnya._\n`
         : "";
 
-    const activeProvider = process.env.PI_PROVIDER || "local-pi";
+    const activeProvider = modelList.find((m) => m.id === currentModel)?.provider || process.env.PI_PROVIDER || "local-pi";
 
     await ctx.reply(
       `🤖 *Pilihan Model AI*\n\n` +
@@ -67,7 +67,7 @@ export function registerModelHandlers(bot) {
   bot.callbackQuery(/^set_model:(.+)$/, async (ctx) => {
     const modelId = ctx.match[1];
     const userId = ctx.from?.id;
-    const modelList = await getModelList();
+    const modelList = await getAllPiProviderModels();
 
     const matched = modelList.find((m) => m.id === modelId);
     const chosenId = matched ? matched.id : modelId;
@@ -90,7 +90,7 @@ export function registerModelHandlers(bot) {
       await ctx.editMessageText(
         `🤖 *Pilihan Model AI*\n\n` +
           `⚙️ Engine aktif: *${ENGINE_LABEL}*\n` +
-          `🔌 Provider aktif: \`${process.env.PI_PROVIDER || "local-pi"}\`\n` +
+          `🔌 Provider model aktif: \`${modelList.find((m) => m.id === chosenId)?.provider || process.env.PI_PROVIDER || "local-pi"}\`\n` +
           `✅ Model aktif sekarang:\n👉 *${chosenName}* (\`${chosenId}\`)\n\n` +
           `Silakan klik tombol di bawah jika ingin mengganti ke model lain:`,
         {
