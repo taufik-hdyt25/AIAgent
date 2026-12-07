@@ -2,20 +2,86 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
-  <title>Privacy Blur</title>
+  <title>WhatsApp Privacy Blur</title>
   <style>
-    body { width: 230px; margin: 0; padding: 16px; font: 14px Arial, sans-serif; color: #172033; }
-    h3 { margin: 0 0 12px; }
-    label { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
-    p { color: #64748b; font-size: 12px; line-height: 1.4; }
-    button { width: 100%; padding: 8px; border: 0; border-radius: 6px; background: #075e54; color: white; cursor: pointer; }
+    * { box-sizing: border-box; }
+    body { width: 310px; margin: 0; padding: 16px; font: 13px Arial, sans-serif; color: #172033; }
+    h3 { margin: 0 0 4px; }
+    .hint { margin: 0 0 14px; color: #64748b; font-size: 11px; line-height: 1.4; }
+    .section { border-top: 1px solid #e2e8f0; padding-top: 11px; margin-top: 11px; }
+    .section-title { margin: 0 0 7px; color: #475569; font-weight: 700; font-size: 11px; text-transform: uppercase; }
+    label { display: flex; gap: 8px; align-items: center; padding: 5px 0; cursor: pointer; }
+    input { accent-color: #075e54; }
+    input[type="password"], textarea { width: 100%; border: 1px solid #cbd5e1; border-radius: 5px; padding: 8px; font: inherit; }
+    textarea { resize: vertical; }
+    .actions { display: flex; gap: 8px; margin-top: 15px; }
+    button { flex: 1; padding: 9px; border: 0; border-radius: 6px; background: #075e54; color: white; cursor: pointer; }
+    button.secondary { background: #64748b; }
+    button.danger { background: #b91c1c; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .error { min-height: 16px; margin-top: 8px; color: #b91c1c; font-size: 11px; }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
   <h3>WhatsApp Privacy Blur</h3>
-  <label><input id="enabled" type="checkbox"> Blur aktif</label>
-  <p>Konten akan terlihat saat diarahkan dengan mouse. Shortcut: Alt+B.</p>
-  <button id="save">Simpan</button>
+  <p class="hint">Atur bagian WhatsApp Web yang ingin diburamkan dan sembunyikan chat tertentu.</p>
+
+  <section id="pinSetup" class="section hidden">
+    <p class="section-title">Buat PIN pengaturan</p>
+    <p class="hint">PIN melindungi pengaturan extension dan daftar chat tersembunyi di popup ini.</p>
+    <input id="newPin" type="password" inputmode="numeric" minlength="4" maxlength="32" placeholder="PIN baru, minimal 4 karakter">
+    <input id="confirmPin" type="password" inputmode="numeric" minlength="4" maxlength="32" placeholder="Ulangi PIN" style="margin-top: 7px">
+    <div id="setupError" class="error"></div>
+    <div class="actions"><button id="setPin">Simpan PIN</button></div>
+  </section>
+
+  <section id="pinUnlock" class="section hidden">
+    <p class="section-title">Pengaturan terkunci</p>
+    <p class="hint">Masukkan PIN untuk melihat atau mengubah setting dan daftar hidden chat.</p>
+    <input id="unlockPin" type="password" inputmode="numeric" placeholder="PIN">
+    <div id="unlockError" class="error"></div>
+    <div class="actions"><button id="unlock">Buka</button></div>
+  </section>
+
+  <main id="settingsPanel" class="hidden">
+    <div class="section">
+      <p class="section-title">Kontrol utama</p>
+      <label><input id="enabled" type="checkbox"> Blur aktif</label>
+      <label><input id="revealOnHover" type="checkbox"> Tampilkan saat hover</label>
+    </div>
+
+    <div class="section">
+      <p class="section-title">Daftar chat</p>
+      <label><input id="chatNames" type="checkbox"> Nama kontak / grup</label>
+      <label><input id="chatPreviews" type="checkbox"> Last chat / preview pesan</label>
+      <label><input id="avatars" type="checkbox"> Foto/avatar</label>
+    </div>
+
+    <div class="section">
+      <p class="section-title">Chat aktif</p>
+      <label><input id="profileName" type="checkbox"> Nama profile di header</label>
+      <label><input id="messageText" type="checkbox"> Isi pesan</label>
+      <label><input id="media" type="checkbox"> Gambar / video / media</label>
+      <label><input id="status" type="checkbox"> Status / story</label>
+    </div>
+
+    <div class="section">
+      <p class="section-title">Chat tersembunyi</p>
+      <p class="hint">Masukkan nama kontak/grup persis seperti yang tampil di daftar chat. Satu nama per baris.</p>
+      <textarea id="hiddenChats" rows="4" placeholder="Contoh:&#10;Nama Kontak&#10;Nama Grup"></textarea>
+    </div>
+
+    <div class="section">
+      <p class="section-title">Keamanan</p>
+      <button class="danger" id="removePin">Hapus PIN</button>
+    </div>
+
+    <div class="actions">
+      <button class="secondary" id="reset">Default</button>
+      <button id="save">Simpan</button>
+    </div>
+  </main>
   <script src="popup.js"></script>
 </body>
 </html>

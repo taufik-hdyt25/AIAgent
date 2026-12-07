@@ -90,6 +90,7 @@ import {
   savePiProvider,
   deletePiProvider,
   getPiProviderRaw,
+  normalizePiProviderId,
 } from "./services/pi-provider-service.js";
 import {
   getCpaStatus,
@@ -1338,8 +1339,13 @@ events: events.slice(-25).reverse(),
           });
         }
 
-        const previousProvider = await getPiProviderRaw(payload.id);
-        const savedId = await savePiProvider(payload);
+        const normalizedPayload = {
+          ...payload,
+          id: normalizePiProviderId(payload.id),
+        };
+        if (!normalizedPayload.id) return sendError(400, "ID provider wajib diisi.");
+        const previousProvider = await getPiProviderRaw(normalizedPayload.id);
+        const savedId = await savePiProvider(normalizedPayload);
         const activeId = process.env.PI_PROVIDER || "local-pi";
         if (savedId === activeId) {
           const saved = await getPiProviderRaw(savedId);

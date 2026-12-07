@@ -4,6 +4,12 @@ import path from "node:path";
 
 const PI_SCHEMA = "https://pi.dev/schemas/models.schema.json";
 
+// Provider IDs are case-sensitive in Pi. Canonicalize IDs at the settings
+// boundary so `deepseek` and `Deepseek` cannot become duplicate providers.
+export function normalizePiProviderId(id) {
+  return String(id || "").trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+}
+
 export function getPiModelsPath() {
   return path.join(os.homedir(), ".pi", "agent", "models.json");
 }
@@ -86,7 +92,8 @@ export async function getPiProviderRaw(id) {
 }
 
 export async function savePiProvider({ id, name, baseUrl, api, apiKey, models }) {
-  const providerId = String(id || "").trim();
+  const rawProviderId = String(id || "").trim();
+  const providerId = normalizePiProviderId(rawProviderId);
   if (!providerId) throw new Error("ID provider wajib diisi.");
   if (!baseUrl || !String(baseUrl).trim()) throw new Error("Base URL wajib diisi.");
 
@@ -116,7 +123,7 @@ export async function savePiProvider({ id, name, baseUrl, api, apiKey, models })
 }
 
 export async function deletePiProvider(id) {
-  const providerId = String(id || "").trim();
+  const providerId = normalizePiProviderId(id);
   if (!providerId) throw new Error("ID provider wajib diisi.");
   const providers = await loadPiProviders();
   if (!providers[providerId]) throw new Error(`Provider '${providerId}' tidak ditemukan.`);

@@ -77,9 +77,14 @@ export async function getAllPiProviderModels() {
     const models = provider.models || [];
     for (const model of models) {
       const entry = normalizeModelEntry(model, provider.name || provider.id);
-      if (!entry || seen.has(entry.id.toLowerCase())) continue;
-      seen.add(entry.id.toLowerCase());
-      merged.push({ ...entry, provider: provider.id, providerName: provider.name || provider.id });
+      if (!entry) continue;
+      // Model IDs are provider-qualified so models with the same name cannot
+      // collide in Telegram callbacks or in the Pi CLI resolver.
+      const qualifiedId = `${provider.id}/${entry.id}`;
+      const key = qualifiedId.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push({ ...entry, id: qualifiedId, modelId: entry.id, provider: provider.id, providerName: provider.name || provider.id });
     }
   }
   return merged;

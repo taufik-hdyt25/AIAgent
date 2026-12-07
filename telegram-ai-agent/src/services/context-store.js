@@ -102,6 +102,12 @@ export async function markPiSessionStarted(convId, started = true, scope = "") {
   await saveContext(context);
 }
 
+export async function getUserPiModelSelection(userId) {
+  if (!userId) return null;
+  const context = await loadContext();
+  return context.piModels?.[String(userId)] || null;
+}
+
 export async function getUserPiModel(userId) {
   const envModel = process.env.PI_MODEL;
   if (!userId) return envModel || DEFAULT_PI_MODEL;

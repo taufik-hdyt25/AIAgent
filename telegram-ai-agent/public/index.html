@@ -403,6 +403,9 @@
           </div>
           <div class="card-body">
             <p class="form-help" style="margin-bottom: 12px;"><strong>a2-codex</strong> mengarah ke AIconnect/AIClient2API; <strong>local-pi</strong> adalah nama profil umum. Akun AI dikelola melalui dashboard AIconnect.</p>
+            <div style="padding: 10px 12px; margin-bottom: 12px; border: 1px solid rgba(245,158,11,0.35); background: rgba(245,158,11,0.08); border-radius: 8px; font-size: 0.78rem; color: #fcd34d; line-height: 1.5;">
+              <strong>Tips:</strong> ID provider otomatis dinormalisasi menjadi huruf kecil. Contoh <code>Deepseek</code> menjadi <code>deepseek</code>, sehingga tidak terjadi konflik model ambigu. Model akan dipakai dengan format aman <code>provider/model</code>.
+            </div>
             <div class="label-row" style="margin-bottom: 0.5rem;">
               <label class="form-label">PROFIL TERDAFTAR</label>
               <span class="label-hint" id="piProviderDefaultBadge">Default: local-pi</span>
@@ -416,7 +419,7 @@
               </div>
 
               <div style="display: flex; gap: 8px; margin-bottom: 8px;">
-                <input type="text" id="piProviderId" class="form-input font-mono" placeholder="ID provider (contoh: local-pi, cliproxy, openrouter)" style="flex: 1;">
+                <input type="text" id="piProviderId" class="form-input font-mono" placeholder="ID provider (contoh: local-pi, deepseek, openrouter)" style="flex: 1;">
                 <input type="text" id="piProviderName" class="form-input" placeholder="Nama tampilan (opsional)" style="flex: 1;">
               </div>
 
@@ -434,8 +437,9 @@
               <div class="label-row" style="margin-bottom: 4px;">
                 <label class="form-label" style="font-size: 0.78rem;">DAFTAR MODEL (satu per baris: id | Nama)</label>
               </div>
-              <textarea id="piProviderModels" class="form-input font-mono" rows="4" placeholder="claude-sonnet-4-6 | Claude Sonnet
-gemini-3.8-flash | Gemini Flash" style="width: 100%; margin-bottom: 8px; resize: vertical;"></textarea>
+              <textarea id="piProviderModels" class="form-input font-mono" rows="4" placeholder="deepseek-flash | DeepSeek Flash
+model-id-lain | Nama Model" style="width: 100%; margin-bottom: 8px; resize: vertical;"></textarea>
+              <p class="form-help" style="margin: -2px 0 10px;">Masukkan satu model per baris dengan format <code>id | Nama tampilan</code>. Jika model sama ada di beberapa provider, web dan Telegram tetap menyimpan pilihan sebagai <code>provider/model</code>.</p>
 
               <div style="display: flex; gap: 8px;">
                 <button type="button" id="btnSavePiProvider" style="font-size: 0.82rem; padding: 7px 14px; background: #059669; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600;">

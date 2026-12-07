@@ -6,18 +6,21 @@ function countMatches(text, regex) {
   return matches ? matches.length : 0;
 }
 
-export function resolveSpecialist({ userMessage = "", targetProject = null, modelOverride = null } = {}) {
+export function resolveSpecialist({ userMessage = "", targetProject = null, modelOverride = null, selectedModel = null } = {}) {
   const enabled = process.env.PI_AUTO_SPECIALIST !== "false";
   const coderProvider = process.env.PI_CODER_PROVIDER || process.env.PI_PROVIDER || "a2-codex";
   const coderModel = process.env.PI_CODER_MODEL || process.env.PI_MODEL || "gemini-4-hydrogen-xhigh";
   const writerProvider = process.env.PI_WRITER_PROVIDER || "a2-codex";
   const writerModel = process.env.PI_WRITER_MODEL || "gemini-3-flash";
+  // A manual selection belongs to the active provider's catalog. Preserve its
+  // qualified ID; the gateway, not the specialist's label, owns upstream routing.
+  const selectedProvider = process.env.PI_PROVIDER || coderProvider;
 
   if (!enabled || modelOverride) {
     return {
       role: "default",
       provider: process.env.PI_PROVIDER || coderProvider,
-      model: modelOverride || process.env.PI_MODEL || coderModel,
+      model: modelOverride || selectedModel || process.env.PI_MODEL || coderModel,
       systemHint: "",
     };
   }
@@ -29,8 +32,8 @@ export function resolveSpecialist({ userMessage = "", targetProject = null, mode
   if (writerHits > 0 && coderHits === 0) {
     return {
       role: "writer",
-      provider: writerProvider,
-      model: writerModel,
+      provider: selectedModel ? selectedProvider : writerProvider,
+      model: selectedModel || writerModel,
       systemHint:
         "[Specialist Mode: Content & Marketing Writer] Fokus pada copywriting, SEO, caption, dan komunikasi natural berbahasa Indonesia. Jangan mengubah file kode kecuali diminta.",
     };
@@ -39,16 +42,16 @@ export function resolveSpecialist({ userMessage = "", targetProject = null, mode
   if (coderHits > 0 || targetProject) {
     return {
       role: "coder",
-      provider: coderProvider,
-      model: coderModel,
+      provider: selectedModel ? selectedProvider : coderProvider,
+      model: selectedModel || coderModel,
       systemHint: "",
     };
   }
 
   return {
     role: "coder",
-    provider: coderProvider,
-    model: coderModel,
+    provider: selectedModel ? selectedProvider : coderProvider,
+    model: selectedModel || coderModel,
     systemHint: "",
   };
 }

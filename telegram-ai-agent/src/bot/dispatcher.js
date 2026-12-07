@@ -109,9 +109,18 @@ import {
 } from "../services/delivery-service.js";
 
 async function resolveModelProvider(modelId, fallbackProvider = "local-pi") {
+  const raw = String(modelId || "").trim();
+  const slash = raw.indexOf("/");
+  if (slash > 0) return raw.slice(0, slash);
   const providers = await listPiProviders().catch(() => []);
-  const match = providers.find((provider) => (provider.models || []).some((model) => (typeof model === "string" ? model : model?.id) === modelId));
+  const match = providers.find((provider) => (provider.models || []).some((model) => (typeof model === "string" ? model : model?.id) === raw));
   return match?.id || fallbackProvider;
+}
+
+function resolveModelId(modelId) {
+  const raw = String(modelId || "").trim();
+  const slash = raw.indexOf("/");
+  return slash > 0 ? raw.slice(slash + 1) : raw;
 }
 
 export function parseTagPayload(raw) {
@@ -622,8 +631,9 @@ ${userMessage}
           modelOverride,
           selectedModel,
         });
-        const piModel = modelOverride || specialist.model || userModel || await getUserPiModel(userId);
-        const piProvider = await resolveModelProvider(piModel, specialist.provider || process.env.PI_PROVIDER || "local-pi");
+        const selectedPiModel = modelOverride || specialist.model || userModel || await getUserPiModel(userId);
+        const piProvider = await resolveModelProvider(selectedPiModel, specialist.provider || process.env.PI_PROVIDER || "local-pi");
+        const piModel = resolveModelId(selectedPiModel);
         const effectivePiSessionId = specialist.role === "default" ? scopedPiSessionId : `${scopedPiSessionId}-${specialist.role}`;
         const routedPrompt = specialist.systemHint ? `${specialist.systemHint}
 
@@ -1222,8 +1232,9 @@ export async function runAgentAutonomous({
   }
 
   const binToRun = PI_BIN;
-  const piModel = modelOverride || (userId ? await getUserPiModel(userId) : (process.env.PI_MODEL || DEFAULT_PI_MODEL));
-  const resolvedPiProvider = await resolveModelProvider(piModel, process.env.PI_PROVIDER || "local-pi");
+  const selectedPiModel = modelOverride || (userId ? await getUserPiModel(userId) : (process.env.PI_MODEL || DEFAULT_PI_MODEL));
+  const resolvedPiProvider = await resolveModelProvider(selectedPiModel, process.env.PI_PROVIDER || "local-pi");
+  const piModel = resolveModelId(selectedPiModel);
   const buildPiArgs = (promptText, modelId = piModel) => {
     const args = ["--mode", "json", "-p", promptText, "--approve"];
     if (disableTools) args.push("--no-session", "--no-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates");

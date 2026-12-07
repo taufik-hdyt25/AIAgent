@@ -16,10 +16,11 @@ export function registerModelHandlers(bot) {
 
     if (arg) {
       const matched = modelList.find(
-        (m) => m.id.toLowerCase() === arg.toLowerCase()
+        (m) => m.id.toLowerCase() === arg.toLowerCase() ||
+          m.modelId?.toLowerCase() === arg.toLowerCase()
       );
-      // Fleksibel: Izinkan model kustom (seperti 'litellm')
-      const chosenId = matched ? matched.id : arg;
+      // Simpan selalu provider/model agar Pi tidak menebak provider.
+      const chosenId = matched ? matched.id : arg.includes("/") ? arg : arg;
 
       await setUserPiModel(userId, chosenId);
 
@@ -34,13 +35,13 @@ export function registerModelHandlers(bot) {
     const keyboard = new InlineKeyboard();
     const displayModels = modelList.slice(0, 30);
     for (const model of displayModels) {
-      const isCurrent = model.id === currentModel;
+      const isCurrent = model.id === currentModel || model.modelId === currentModel;
       const label = `${isCurrent ? "🔘 " : "⚪ "}${model.name}${model.badge ? ` [${model.badge}]` : ""}`;
       keyboard.text(label, `set_model:${model.id}`).row();
     }
 
     const activeName =
-      modelList.find((m) => m.id === currentModel)?.name || currentModel || "Default";
+      modelList.find((m) => m.id === currentModel || m.modelId === currentModel)?.name || currentModel || "Default";
     const activeModelId = currentModel || "default";
 
     const moreHint =
@@ -48,7 +49,7 @@ export function registerModelHandlers(bot) {
         ? `\n_Menampilkan 30 dari ${modelList.length} model. Ketik /model <id> untuk memilih model lainnya._\n`
         : "";
 
-    const activeProvider = modelList.find((m) => m.id === currentModel)?.provider || process.env.PI_PROVIDER || "local-pi";
+    const activeProvider = modelList.find((m) => m.id === currentModel || m.modelId === currentModel)?.provider || process.env.PI_PROVIDER || "local-pi";
 
     await ctx.reply(
       `🤖 *Pilihan Model AI*\n\n` +
@@ -69,7 +70,7 @@ export function registerModelHandlers(bot) {
     const userId = ctx.from?.id;
     const modelList = await getAllPiProviderModels();
 
-    const matched = modelList.find((m) => m.id === modelId);
+    const matched = modelList.find((m) => m.id === modelId || m.modelId === modelId);
     const chosenId = matched ? matched.id : modelId;
     const chosenName = matched ? matched.name : modelId;
 
@@ -81,7 +82,7 @@ export function registerModelHandlers(bot) {
 
     const keyboard = new InlineKeyboard();
     for (const model of modelList.slice(0, 30)) {
-      const isCurrent = model.id === chosenId;
+      const isCurrent = model.id === chosenId || model.modelId === chosenId;
       const label = `${isCurrent ? "🔘 " : "⚪ "}${model.name}`;
       keyboard.text(label, `set_model:${model.id}`).row();
     }
@@ -90,7 +91,7 @@ export function registerModelHandlers(bot) {
       await ctx.editMessageText(
         `🤖 *Pilihan Model AI*\n\n` +
           `⚙️ Engine aktif: *${ENGINE_LABEL}*\n` +
-          `🔌 Provider model aktif: \`${modelList.find((m) => m.id === chosenId)?.provider || process.env.PI_PROVIDER || "local-pi"}\`\n` +
+          `🔌 Provider model aktif: \`${modelList.find((m) => m.id === chosenId || m.modelId === chosenId)?.provider || process.env.PI_PROVIDER || "local-pi"}\`\n` +
           `✅ Model aktif sekarang:\n👉 *${chosenName}* (\`${chosenId}\`)\n\n` +
           `Silakan klik tombol di bawah jika ingin mengganti ke model lain:`,
         {

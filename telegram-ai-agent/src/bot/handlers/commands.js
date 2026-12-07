@@ -131,6 +131,7 @@ import {
   saveNotionConfig,
 } from "../../services/notion-service.js";
 import { getUsageReport } from "../../services/usage-service.js";
+import { getCpaUsage } from "../../services/cliproxy-service.js";
 import { checkNotionTasks } from "../../services/notion-watcher.js";
 
 function currentEngine() {
@@ -152,12 +153,46 @@ function engineKeyboard() {
     .text(`${cur === "commandcode" ? "🔘 " : "⚪ "}Command Code CLI (cmd)`, "set_engine:commandcode");
 }
 
+function formatAiconnectUsage(aiconnect) {
+  let text = "\n🔌 *AIconnect / Provider Quota:*\n";
+  if (!aiconnect?.available) {
+    text += `• Status: ⚠️ belum tersedia${aiconnect?.error ? `\n• Detail: ${aiconnect.error}` : ""}\n`;
+    text += "• Usage lokal bot tetap dicatat; sisa quota asli membutuhkan endpoint usage AIconnect yang terautentikasi.\n";
+    return text;
+  }
+
+  const providers = aiconnect.providers || aiconnect.data?.providers || {};
+  const entries = Array.isArray(providers)
+    ? providers.map((item, index) => [item.provider || item.name || `Provider ${index + 1}`, item])
+    : Object.entries(providers);
+  if (!entries.length) return `${text}• Data quota kosong dari AIconnect.\n`;
+
+  for (const [name, value] of entries.slice(0, 20)) {
+    const summary = value?.summary || value?.total || value;
+    const used = summary?.used ?? summary?.usedTokens ?? summary?.usedCount;
+    const limit = summary?.limit ?? summary?.quota ?? summary?.total;
+    const remaining = summary?.remaining ?? summary?.remainingTokens ?? summary?.remainingCount;
+    const reset = summary?.resetAt || summary?.reset_at;
+    const details = [];
+    if (used !== undefined) details.push(`terpakai ${used}`);
+    if (limit !== undefined) details.push(`limit ${limit}`);
+    if (remaining !== undefined) details.push(`sisa ${remaining}`);
+    if (reset) details.push(`reset ${reset}`);
+    text += `• *${name}*: ${details.join(" · ") || "data tersedia, format quota tidak dikenali"}\n`;
+  }
+  return text;
+}
+
 export async function sendUsageResponse(ctx) {
   const userId = ctx.from?.id;
   const activeModel = (userId ? await getUserPiModel(userId) : null) || "default";
 
-  const report = await getUsageReport({ activeModel });
-  await ctx.reply(report, { parse_mode: "Markdown" }).catch(() => ctx.reply(report));
+  const [report, aiconnect] = await Promise.all([
+    getUsageReport({ activeModel }),
+    getCpaUsage().catch((error) => ({ available: false, error: error.message })),
+  ]);
+  const fullReport = `${report}${formatAiconnectUsage(aiconnect)}`;
+  await ctx.reply(fullReport, { parse_mode: "Markdown" }).catch(() => ctx.reply(fullReport));
 }
 
 export function registerBasicCommands(bot) {
