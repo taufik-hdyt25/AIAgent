@@ -5,10 +5,29 @@ const DEFAULT_MODEL = 'openai-codex/gpt-5.6-luna';
 const LOGIN_TIMEOUT_MS = 5 * 60_000;
 let sharedService;
 
+async function registerExtensionProviders(runtime) {
+  try {
+    const { DefaultResourceLoader, getAgentDir } = await import('@earendil-works/pi-coding-agent');
+    if (typeof DefaultResourceLoader !== 'function' || typeof getAgentDir !== 'function') return;
+    const loader = new DefaultResourceLoader({ cwd: process.cwd(), agentDir: getAgentDir() });
+    await loader.reload();
+    const exts = loader.getExtensions();
+    for (const reg of exts.runtime?.pendingProviderRegistrations || []) {
+      if (reg?.name && reg?.config) runtime.registerProvider(reg.name, reg.config);
+    }
+  } catch (err) {
+    console.warn('[PiAuth] Gagal memuat provider ekstensi Pi:', err?.message || err);
+  }
+}
+
 export async function getPiAuthService() {
   if (!sharedService) {
     sharedService = import('@earendil-works/pi-coding-agent')
-      .then(({ ModelRuntime }) => ModelRuntime.create({ refreshOnCreate: false }))
+      .then(async ({ ModelRuntime }) => {
+        const runtime = await ModelRuntime.create({ refreshOnCreate: false });
+        await registerExtensionProviders(runtime);
+        return runtime;
+      })
       .then(createPiAuthService)
       .catch((error) => { sharedService = null; throw error; });
   }
