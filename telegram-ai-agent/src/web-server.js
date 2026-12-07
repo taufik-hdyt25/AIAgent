@@ -56,14 +56,15 @@ function setSessionCookie(res, token, maxAge = WEB_SESSION_TTL_MS / 1000, req = 
 }
 
 function resolvePublicDir() {
-  if (process.env.PUBLIC_DIR && fs.existsSync(process.env.PUBLIC_DIR)) {
-    return process.env.PUBLIC_DIR;
-  }
+  // Assets next to the running source win over PUBLIC_DIR. install.sh copies the
+  // UI to ~/.th-agent/public once, so a stale copy there would otherwise hide
+  // every later UI deploy.
   const candidates = [
     path.join(__dirname, "public"),
     path.join(process.cwd(), "public"),
     path.resolve(__dirname, "..", "public"),
     path.resolve(process.cwd(), "telegram-ai-agent", "public"),
+    process.env.PUBLIC_DIR || "",
     path.join(os.homedir(), ".th-agent", "public"),
   ];
   for (const dir of candidates) {
@@ -1917,7 +1918,6 @@ export function startWebServer(
   server.listen(PORT, HOST, () => {
     const shown = HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST;
     console.log(`🌐 Web UI Settings aktif di: http://${shown}:${PORT} (bind ${HOST})`);
-    void syncCpaAfterCredentialChange();
   });
 
   server.on("error", (err) => {

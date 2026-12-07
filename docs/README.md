@@ -11,7 +11,7 @@ Dokumentasi TH Agent dikelompokkan berdasarkan fungsi agar lebih mudah ditemukan
 
 ## Arsitektur
 
-- [Engine model gabungan](./architecture/MODEL-ENGINE.md) — katalog AiConnect bersama untuk TH Agent/Pi CLI dan pengaturan model yang ditampilkan.
+- [Engine model TH Agent](./architecture/MODEL-ENGINE.md) — login provider Pi, katalog model yang ditampilkan, dan penyajian aset Web UI.
 
 ## Struktur repository
 

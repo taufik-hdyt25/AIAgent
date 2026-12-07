@@ -1,44 +1,42 @@
-# Engine model gabungan
+# Engine model TH Agent
 
 ## Sumber katalog
 
-Untuk AiConnect / AIClient2API, set `AICONNECT_URL` ke URL root gateway (tanpa token di URL), misalnya `http://127.0.0.1:3013`.
-TH Agent memakai `<AICONNECT_URL>/auto/v1` untuk katalog dan inferensi semua provider yang terhubung.
-Endpoint provider lama pada gateway yang sama dinormalisasi ke endpoint gabungan saat Get Model / sinkronisasi.
-Provider eksternal dengan origin lain tidak diubah. CLIProxy lama tetap memakai `/v1` ketika `AICONNECT_URL` tidak diset.
+TH Agent memakai katalog dan login milik Pi. Tidak ada gateway model sendiri.
 
-ID model dari gateway dipertahankan, termasuk prefix routing, misalnya:
-
-- `openai-codex-oauth:gpt-5.6-luna`
-- `gemini-antigravity:gemini-3-flash`
-
-Jangan membuang prefix: mode `auto` gateway memerlukannya untuk memilih provider.
-Nama/ID aktual mengikuti katalog gateway, bukan daftar hardcoded.
+- Login provider dilakukan lewat **Web Settings → Login Provider Pi** atau `pi login` di server. Kredensial disimpan Pi di `~/.pi/agent/auth.json`; browser hanya menerima status, URL login, dan pesan prompt.
+- Katalog model berasal dari runtime Pi (`ModelRuntime`) ditambah profil OpenAI-compatible di `~/.pi/agent/models.json`.
+- Default provider adalah `openai-codex`, default model `openai-codex/gpt-5.6-luna`.
+- Hanya model dari provider yang **sudah login** (atau profil yang punya API key) yang ditampilkan di Web Settings dan Telegram `/model`. Provider yang belum terhubung tetap muncul sebagai pilihan login, tetapi modelnya tidak masuk daftar.
+- Jika belum ada provider terhubung, daftar model kosong. `/model` menjelaskan bahwa login diperlukan.
+- ID gateway lama (`aiconnect`, `a2-codex`, `cliproxy`, `local-pi`) dan URL gateway lama dianggap tidak valid untuk routing. Pilihan lama yang tersimpan di `.env` atau `data/models.json` dialihkan ke model native agar tidak kembali ke gateway yang sudah tidak dipakai TH Agent.
 
 ## Katalog vs pilihan tampilan
 
-- `~/.pi/agent/models.json`: katalog lengkap provider, digunakan Pi CLI dan layanan TH Agent.
+- `~/.pi/agent/models.json`: profil provider kustom Pi.
 - `data/models.json`: pilihan tampilan TH Agent, dengan `piProvider`, `piModels`, dan `piModelSelection` (`all` / `custom`).
-- Web Settings dan Telegram `/model` menampilkan subset pilihan pengguna. Katalog lengkap tetap tersedia di Pi CLI `/model`; pengaturan cycle native Pi tetap independen.
-- Menghapus chip menyembunyikan model; input penambahan menyediakan saran dari seluruh katalog, termasuk model tersembunyi.
+- Web Settings dan Telegram `/model` menampilkan subset pilihan pengguna dari provider yang terhubung.
+- Menghapus chip menyembunyikan model; input penambahan hanya menerima model yang ada di katalog provider aktif.
 - **Tampilkan Semua** menghapus filter dan memakai katalog provider saat ini, bukan daftar fallback hardcoded.
 - Filter kosong tetap kosong; tidak memunculkan model fallback yang tidak terhubung.
-- Get Model, refresh status akun, perubahan kredensial, dan startup memperbarui katalog tanpa menimpa filter `custom`.
-- Daftar lama yang sama persis dengan katalog lama dimigrasikan sebagai `all`; subset sebagai `custom`. ID lama tanpa prefix dipetakan hanya jika cocok unik.
-- Model yang sementara hilang dari katalog tidak ditampilkan, tetapi preferensi filternya disimpan agar dapat muncul kembali.
+- Daftar lama yang sama persis dengan katalog lama dimigrasikan sebagai `all`; subset sebagai `custom`.
 
-`GET /api/settings` menyediakan `options.piModels` (tampilan) dan `options.piModelCatalog` (katalog).
-`POST /api/models/sync-pi` mengembalikan `models` (tampilan), `catalog` (katalog), dan model aktif.
+`GET /api/settings` menyediakan `options.piModels` (tampilan) dan `options.piAllModels` (katalog terhubung).
+`GET /api/pi-auth/status` (perlu sesi admin) mengembalikan status login provider, model yang tersedia, dan alur login aktif tanpa kredensial.
 Filter tampilan bukan pembatas keamanan atau batas pemakaian API.
+
+## Aset Web UI
+
+Web server menyajikan `public/` yang berada di samping source aplikasi. `PUBLIC_DIR` hanya dipakai bila tidak ada folder `public/` di sekitar source; ini mencegah salinan UI lama menutupi hasil deploy terbaru.
 
 ## Verifikasi
 
 Dari `telegram-ai-agent/`:
 
 ```sh
-node --test test/model-*.test.js
+npm test
 npm run bundle
 ```
 
-Tes meliputi normalisasi URL, migrasi ID, refresh katalog, filter kosong, provider save/default, tambah/hapus, dan reset melalui HTTP.
+Tes meliputi katalog hanya-provider-terhubung, penolakan ID gateway lama, alur login Pi tanpa kebocoran kredensial, dan penyajian aset UI terbaru.
 Uji inferensi nyata per provider juga diperlukan: model terdaftar tidak menjamin kuota/kesehatan akun upstream tersedia.
