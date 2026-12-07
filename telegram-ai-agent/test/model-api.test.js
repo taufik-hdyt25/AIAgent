@@ -11,7 +11,7 @@ test('model API serves native Pi models, hides old profiles, and removes gateway
   try {
     await mkdir(path.join(dir, 'data'));
     await mkdir(path.join(dir, '.pi', 'agent'), { recursive: true });
-    await writeFile(path.join(dir, '.env'), 'PI_PROVIDER=aiconnect\nPI_MODEL=openai-codex-oauth:gpt-5.6-luna\n');
+    await writeFile(path.join(dir, '.env'), 'PI_PROVIDER=aiconnect\nPI_MODEL=openai-codex-oauth:gpt-5.6-luna\nPI_CODER_PROVIDER=openai-codex\nPI_CODER_MODEL=gpt-5.6-luna\nPI_WRITER_PROVIDER=openai-codex\nPI_WRITER_MODEL=gpt-5.6-luna\n');
     await writeFile(path.join(dir, '.pi', 'agent', 'models.json'), JSON.stringify({ providers: {
       aiconnect: { baseUrl: 'http://127.0.0.1:3013/auto/v1', apiKey: 'private-gateway-key', models: [{ id: 'openai-codex-oauth:gpt-5.6-luna' }] },
       extra: { baseUrl: 'https://example.test/v1', apiKey: 'private-custom-key', models: [{ id: 'test' }] },
@@ -26,7 +26,12 @@ test('model API serves native Pi models, hides old profiles, and removes gateway
       try {
         const settings = await (await fetch(base + '/api/settings')).json();
         assert.equal(settings.settings.PI_MODEL, 'openai-codex/gpt-5.6-luna');
-        assert(settings.options.piAllModels.some(m => m.id === 'openai-codex/gpt-5.6-luna'));
+        assert(!settings.options.piAllModels.some(m => m.provider === 'openai-codex'));
+        assert(settings.options.piAllModels.some(m => m.id === 'extra/test'));
+        const saved = await fetch(base + '/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ PI_MODEL: '', PI_AUTO_SPECIALIST: false, PI_CODER_PROVIDER: 'openai-codex', PI_CODER_MODEL: 'gpt-5.6-luna', PI_WRITER_PROVIDER: 'openai-codex', PI_WRITER_MODEL: 'gpt-5.6-luna' }) });
+        assert.equal(saved.status, 200);
+        const unavailable = await fetch(base + '/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ PI_MODEL: 'openai-codex/gpt-5.6-luna' }) });
+        assert.equal(unavailable.status, 400);
         assert(!settings.options.piAllModels.some(m => m.id.includes('aiconnect')));
         const list = await (await fetch(base + '/api/pi-providers')).json();
         assert.equal(list.defaultProvider, 'openai-codex');

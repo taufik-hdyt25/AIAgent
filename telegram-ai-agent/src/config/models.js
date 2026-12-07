@@ -44,11 +44,13 @@ export async function saveCustomModels(customData) {
 export async function getAllPiProviderModels() {
   const { getPiAuthService } = await import('../services/pi-auth-service.js');
   const { isLegacyGatewayProvider } = await import('../services/model-catalog.js');
-  const models = (await getPiAuthService()).catalog();
+  const auth = await (await getPiAuthService()).status();
+  const connected = new Set(auth.providers.filter((p) => p.configured).map((p) => p.id));
+  const models = auth.models.map((m) => ({ ...m, badge: m.provider }));
   const seen = new Set(models.map((m) => m.id));
   const { listPiProviders } = await import('../services/pi-provider-service.js');
   for (const profile of await listPiProviders()) {
-    if (isLegacyGatewayProvider(profile.id, profile.baseUrl)) continue;
+    if (isLegacyGatewayProvider(profile.id, profile.baseUrl) || (!connected.has(profile.id) && !profile.hasApiKey)) continue;
     for (const item of profile.models || []) {
       const id = typeof item === 'string' ? item : item?.id;
       const qualified = `${profile.id}/${id}`;
@@ -76,7 +78,7 @@ export async function getModelList() {
     return await getActivePiProviderModels();
   } catch (err) {
     console.error('[Models] Katalog Pi tidak tersedia:', err.message);
-    return AVAILABLE_PI_MODELS;
+    return [];
   }
 }
 

@@ -4,9 +4,15 @@ import { createPiAuthService } from '../src/services/pi-auth-service.js';
 import { isLegacyGatewayProvider, sanitizePiModelSelection } from '../src/services/model-catalog.js';
 
 const makeRuntime = (login) => ({
-  getProviders: () => [{ id: 'openai-codex', name: 'OpenAI Codex', auth: { oauth: { login() {} } } }],
-  getModels: () => [{ provider: 'openai-codex', id: 'gpt-5.6-luna', name: 'GPT Luna', type: 'chat' }],
-  checkAuth: async () => ({ type: 'oauth', source: 'OAuth' }),
+  getProviders: () => [
+    { id: 'openai-codex', name: 'OpenAI Codex', auth: { oauth: { login() {} } } },
+    { id: 'anthropic', name: 'Anthropic', auth: { oauth: { login() {} } } },
+  ],
+  getModels: () => [
+    { provider: 'openai-codex', id: 'gpt-5.6-luna', name: 'GPT Luna', type: 'chat' },
+    { provider: 'anthropic', id: 'claude-test', name: 'Claude Test', type: 'chat' },
+  ],
+  checkAuth: async (id) => id === 'openai-codex' ? { type: 'oauth', source: 'OAuth' } : null,
   login,
 });
 
@@ -24,7 +30,7 @@ test('Pi auth returns catalog and status without credential data', async () => {
   const service = createPiAuthService(makeRuntime(async () => ({ type: 'oauth', access: 'private-token', refresh: 'private-refresh' })));
   const data = await service.status();
   assert.deepEqual(data.providers.map(({ id, authType, configured }) => ({ id, authType, configured })),
-    [{ id: 'openai-codex', authType: 'oauth', configured: true }]);
+    [{ id: 'openai-codex', authType: 'oauth', configured: true }, { id: 'anthropic', authType: 'oauth', configured: false }]);
   assert.deepEqual(data.models.map(m => m.id), ['openai-codex/gpt-5.6-luna']);
   assert.doesNotMatch(JSON.stringify(data), /private-token|private-refresh|access|refresh/);
 });

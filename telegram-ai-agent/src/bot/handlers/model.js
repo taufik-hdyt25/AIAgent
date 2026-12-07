@@ -12,6 +12,10 @@ export function registerModelHandlers(bot) {
     const arg = ctx.match?.trim();
     const userId = ctx.from?.id;
     const modelList = await getAllPiProviderModels();
+    if (!modelList.length) {
+      await ctx.reply('Belum ada model Pi yang tersedia. Login provider melalui Web Settings terlebih dahulu.');
+      return;
+    }
     const currentModel = await getUserPiModel(userId);
 
     if (arg) {

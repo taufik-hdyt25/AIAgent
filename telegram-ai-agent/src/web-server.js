@@ -1664,7 +1664,7 @@ events: events.slice(-25).reverse(),
           if (payload.ALLOWED_TELEGRAM_IDS !== undefined) {
             updates.ALLOWED_TELEGRAM_IDS = String(payload.ALLOWED_TELEGRAM_IDS).trim();
           }
-          if (payload.PI_MODEL !== undefined) {
+          if (payload.PI_MODEL !== undefined && String(payload.PI_MODEL).trim()) {
             updates.PI_MODEL = sanitizePiModelSelection(payload.PI_MODEL);
             if (!(await getAllPiProviderModels()).some((m) => m.id === updates.PI_MODEL)) {
               return sendError(400, 'Pilih model dari katalog Pi.');
@@ -1683,6 +1683,11 @@ events: events.slice(-25).reverse(),
               String(payload[modelKey] || process.env[modelKey] || process.env.PI_MODEL || DEFAULT_NATIVE_PI_MODEL).trim(),
             );
             if (!(await getAllPiProviderModels()).some((m) => m.id === `${target.provider}/${target.model}`)) {
+              const current = resolvePiCliTarget(
+                process.env[providerKey] || process.env.PI_PROVIDER,
+                process.env[modelKey] || process.env.PI_MODEL,
+              );
+              if (current.provider === target.provider && current.model === target.model) continue;
               return sendError(400, `Model ${role.toLowerCase()} tidak tersedia pada provider Pi.`);
             }
             updates[providerKey] = target.provider;

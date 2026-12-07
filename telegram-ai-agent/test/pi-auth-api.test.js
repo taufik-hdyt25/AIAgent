@@ -27,7 +27,8 @@ test('Pi login APIs require an admin session, reject cross-origin writes, and ne
         const data = await status.json();
         assert.equal(status.status, 200, JSON.stringify(data));
         assert(data.providers.some(p => p.id === 'openai-codex'));
-        assert(data.models.some(m => m.id === 'openai-codex/gpt-5.6-luna'));
+        assert(!data.models.some(m => m.provider === 'openai-codex'));
+        assert(data.providers.some(p => p.id === 'openai-codex' && !p.configured));
         assert(!JSON.stringify(data).includes('access') && !JSON.stringify(data).includes('refresh'));
         const csrf = await fetch(base + '/api/pi-auth/start', { method: 'POST', headers: { Cookie: cookie, Origin: 'https://evil.example', 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: 'openai-codex' }) });
         assert.equal(csrf.status, 403);
