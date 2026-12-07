@@ -15,6 +15,9 @@ async function registerExtensionProviders(runtime) {
     for (const reg of exts.runtime?.pendingProviderRegistrations || []) {
       if (reg?.name && reg?.config) runtime.registerProvider(reg.name, reg.config);
     }
+    if (typeof runtime.refresh === 'function') {
+      await runtime.refresh({ allowNetwork: false }).catch(() => {});
+    }
   } catch (err) {
     console.warn('[PiAuth] Gagal memuat provider ekstensi Pi:', err?.message || err);
   }
