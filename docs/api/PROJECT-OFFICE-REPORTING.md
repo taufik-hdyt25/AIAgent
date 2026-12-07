@@ -1,18 +1,12 @@
 # Project Office Reporting API
 
-TH Agent menerima status dari project lain dan menampilkannya di 3D Office Board.
+TH Blog dan Shopee AI Caption mengirim aktivitas publikasi ke Kantor 3D. Kantor menyimpan salinan untuk hari berjalan di `Asia/Jakarta` dan menghapusnya saat pukul 00.00 WIB atau saat layanan kembali aktif setelah tengah malam. Riwayat di aplikasi asal tidak berubah.
 
 ## Konfigurasi
 
-Tambahkan ke environment TH Agent:
+Atur `PROJECT_REPORT_TOKEN` secara privat pada TH Agent dan project pengirim. Atur `PROJECT_REPORT_URL` pada project pengirim ke URL lengkap endpoint yang dapat dijangkau dari prosesnya.
 
-```bash
-PROJECT_REPORT_TOKEN=<random-secret>
-```
-
-Gunakan token khusus ini hanya untuk status project. Jangan gunakan `TH_ADMIN_AGENT_API_KEY`.
-
-## Kirim status project
+## Kirim aktivitas
 
 ```http
 POST /api/office/projects/report
@@ -20,67 +14,19 @@ Authorization: Bearer <PROJECT_REPORT_TOKEN>
 Content-Type: application/json
 ```
 
-Contoh Shopee AI Caption:
-
-```bash
-curl -fsS -X POST "$TH_AGENT_URL/api/office/projects/report" \
-  -H "Authorization: Bearer $PROJECT_REPORT_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "projectId": "shopee-ai-caption",
-    "projectName": "Shopee AI Caption",
-    "status": "working",
-    "agent": "coder",
-    "task": "Memperbaiki generator caption produk",
-    "branch": "main",
-    "commit": "abc123",
-    "build": "passed",
-    "test": "passed",
-    "deploy": "success",
-    "message": "Perubahan berhasil dipublish",
-    "blockers": []
-  }'
+```json
+{
+  "projectId": "th-blog",
+  "projectName": "TH Blog",
+  "activity": [{
+    "id": "publish-123",
+    "type": "article_published",
+    "status": "success",
+    "title": "Artikel terbit"
+  }]
+}
 ```
 
-Contoh TH Blog daily report:
+Gunakan `shopee-ai-caption` untuk Shopee AI Caption. Gunakan ID yang sama jika mengirim ulang laporan yang sama. `occurredAt` bersifat opsional; jika diisi, gunakan timestamp ISO 8601 dengan offset atau `Z`. Aktivitas di luar hari berjalan tidak disimpan. Jangan masukkan credential, caption lengkap, atau data pribadi ke judul atau ringkasan.
 
-```bash
-curl -fsS -X POST "$TH_AGENT_URL/api/office/projects/report" \
-  -H "Authorization: Bearer $PROJECT_REPORT_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "projectId": "th-blog",
-    "projectName": "TH Blog",
-    "status": "active",
-    "reportDate": "2026-12-05",
-    "summary": "3 artikel dibuat, 2 berhasil dipublish.",
-    "metrics": {
-      "articlesCreated": 3,
-      "articlesPublished": 2,
-      "publishFailed": 0
-    },
-    "lastArticle": {
-      "title": "Cara Membuat Caption Produk dengan AI",
-      "url": "https://thblog.web.id/posts/example"
-    },
-    "blockers": []
-  }'
-```
-
-## Baca data
-
-```http
-GET /api/office/projects
-GET /api/office/projects/shopee-ai-caption
-GET /api/office/projects/th-blog
-GET /api/office/daily-report
-GET /api/office/project-events?limit=20
-```
-
-Data disimpan pada:
-
-```text
-~/.th-agent/data/project-reports.json
-```
-
-Board kantor membaca snapshot tersebut melalui `GET /api/office/state` dan melakukan polling setiap 2,5 detik.
+Endpoint baca terautentikasi: `GET /api/office/state` dan `GET /api/office/projects/activity`. File lokal default: `~/.th-agent/data/project-reports.json`.

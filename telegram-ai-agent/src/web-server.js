@@ -5,7 +5,7 @@ import { generateWeeklyContentBrief } from "./services/weekly-content-service.js
 import { checkPlayConsoleStatus } from "./services/play-console-watcher-service.js";
 import { runDailyBackup } from "./services/daily-backup-service.js";
 import { runThBlogAutoPost } from "./services/th-blog-autopost-service.js";
-import { getProjectActivity, saveProjectReport, subscribeProjectReports } from "./services/project-report-service.js";
+import { getProjectActivity, saveProjectReport, scheduleProjectReportCleanup, subscribeProjectReports } from "./services/project-report-service.js";
 import http from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -1035,7 +1035,7 @@ export function createWebServer() {
         const freeMem = os.freemem();
         const usedPct = Math.round(((totalMem - freeMem) / totalMem) * 100);
 
-        const dailyActivity = await getProjectActivity("", new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date()));
+        const dailyActivity = await getProjectActivity();
 
         const coder = resolveSpecialist({ userMessage: 'perbaiki bug' });
         const writer = resolveSpecialist({ userMessage: 'buat caption' });
@@ -1905,6 +1905,7 @@ export function startWebServer(
   const HOST = host || process.env.WEB_HOST || "127.0.0.1";
 
   server.listen(PORT, HOST, () => {
+    server.once('close', scheduleProjectReportCleanup());
     const shown = HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST;
     console.log(`🌐 Web UI Settings aktif di: http://${shown}:${PORT} (bind ${HOST})`);
   });
