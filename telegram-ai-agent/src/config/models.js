@@ -2,6 +2,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { DATA_DIR } from "./env.js";
+import { getPiProviderRaw } from "../services/pi-provider-service.js";
+import { fetchProviderModelIds, providerModelIdsForEnv } from "../services/provider-models-service.js";
 
 const MODELS_FILE = path.join(DATA_DIR, "models.json");
 
@@ -54,10 +56,33 @@ export async function getAllPiProviderModels() {
       const qualified = `${profile.id}/${id}`;
       if (!id || seen.has(qualified)) continue;
       seen.add(qualified);
-      models.push({ id: qualified, name: item.name || id, badge: profile.name || profile.id, provider: profile.id });
+      models.push({ id: qualified, name: item.name || id, badge: profile.name || profile.id, provider: profile.id, baseUrl: profile.baseUrl });
     }
   }
-  return models;
+  return await dropUnavailableModels(models, auth.providers);
+}
+
+// A provider catalog can list models the account may not use (Groq retired
+// llama-3.3-70b-versatile, for example). Ask the provider itself when an API
+// key is available and keep only models it returns.
+async function dropUnavailableModels(models, providers) {
+  const byId = new Map(providers.map((p) => [p.id, p]));
+  const providerIds = [...new Set(models.map((m) => m.provider))];
+  const checks = await Promise.all(providerIds.map(async (providerId) => {
+    const sample = models.find((m) => m.provider === providerId);
+    const profile = await getPiProviderRaw(providerId).catch(() => null);
+    const baseUrl = profile?.baseUrl || sample?.baseUrl || "";
+    const apiKey = profile?.apiKey || providerModelIdsForEnv(byId.get(providerId)?.credentialSource);
+    const ids = await fetchProviderModelIds({ providerId, baseUrl, apiKey });
+    return [providerId, ids];
+  }));
+  const usable = new Map(checks.filter(([, ids]) => ids));
+  if (!usable.size) return models;
+  return models.filter((m) => {
+    const ids = usable.get(m.provider);
+    if (!ids) return true;
+    return ids.has(m.id) || ids.has(m.id.slice(m.provider.length + 1));
+  });
 }
 
 // The allowed list spans every connected provider (login or API key), not just

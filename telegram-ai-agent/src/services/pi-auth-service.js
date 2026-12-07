@@ -35,15 +35,19 @@ export function createPiAuthService(runtime) {
 
   return {
     async status() {
-      const configured = await Promise.all(providers().map(async (p) => ({
-        id: p.id,
-        name: p.name || p.id,
-        authType: p.auth?.oauth?.login ? 'oauth' : 'api_key',
-        configured: Boolean(await runtime.checkAuth(p.id)),
-      })));
+      const configured = await Promise.all(providers().map(async (p) => {
+        const auth = await runtime.checkAuth(p.id).catch(() => null);
+        return {
+          id: p.id,
+          name: p.name || p.id,
+          authType: p.auth?.oauth?.login ? 'oauth' : 'api_key',
+          configured: Boolean(auth),
+          credentialSource: auth?.type === 'api_key' ? auth.source || null : null,
+        };
+      }));
       const allowed = new Set(configured.filter((p) => p.configured).map((p) => p.id));
       const models = runtime.getModels().filter((m) => allowed.has(m.provider) && !isLegacyGatewayProvider(m.provider, m.baseUrl))
-        .map((m) => ({ id: `${m.provider}/${m.id}`, name: m.name || m.id, provider: m.provider }));
+        .map((m) => ({ id: `${m.provider}/${m.id}`, name: m.name || m.id, provider: m.provider, baseUrl: m.baseUrl || '' }));
       return { providers: configured, models, defaultModel: DEFAULT_MODEL, login: publicFlow(active) };
     },
     async start(providerId) {

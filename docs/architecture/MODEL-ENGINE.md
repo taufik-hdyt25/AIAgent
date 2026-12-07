@@ -8,6 +8,7 @@ TH Agent memakai katalog dan login milik Pi. Tidak ada gateway model sendiri.
 - Katalog model berasal dari runtime Pi (`ModelRuntime`) ditambah profil OpenAI-compatible di `~/.pi/agent/models.json`.
 - Default provider adalah `openai-codex`, default model `openai-codex/gpt-5.6-luna`.
 - Web Settings dan Telegram `/model` menampilkan **gabungan model dari semua provider yang sudah login** (OAuth) atau punya API key. Mengganti provider aktif tidak diperlukan untuk memakai model provider lain; provider aktif hanya menentukan default saat belum ada model yang dipilih.
+- Untuk provider ber-API key, katalog Pi disaring dengan `GET <baseUrl>/models` milik akun (cache 5 menit). Model yang sudah dihentikan provider, misalnya `groq/llama-3.3-70b-versatile`, tidak lagi ditampilkan. Jika pemeriksaan gagal (jaringan, 401, balasan bukan JSON), katalog Pi dipakai apa adanya supaya model tidak hilang karena gangguan sesaat.
 - Provider yang belum terhubung tetap muncul sebagai pilihan login, tetapi modelnya tidak masuk daftar.
 - Jika belum ada provider terhubung, daftar model kosong. `/model` menjelaskan bahwa login diperlukan.
 - ID gateway lama (`aiconnect`, `a2-codex`, `cliproxy`, `local-pi`) dan URL gateway lama dianggap tidak valid untuk routing. Pilihan lama yang tersimpan di `.env` atau `data/models.json` dialihkan ke model native agar tidak kembali ke gateway yang sudah tidak dipakai TH Agent.
