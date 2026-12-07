@@ -1,5 +1,190 @@
 #piAuthSection [hidden] { display: none !important; }
 
+/* Profil Provider Pi: pemisahan aktif vs belum login */
+.pi-provider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pi-provider-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.pi-provider-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.pi-provider-scroll::-webkit-scrollbar,
+.pi-auth-dropdown-menu::-webkit-scrollbar,
+.pi-auth-accounts-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.pi-provider-scroll::-webkit-scrollbar-thumb,
+.pi-auth-dropdown-menu::-webkit-scrollbar-thumb,
+.pi-auth-accounts-list::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+}
+
+.pi-provider-details {
+  border: 1px solid var(--border-subtle);
+  background: rgba(15, 23, 42, 0.35);
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+}
+
+.pi-provider-details > summary {
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+
+.pi-provider-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.pi-provider-details[open] > summary {
+  margin-bottom: 10px;
+}
+
+/* Login Provider Pi: status list & custom scrollable dropdown */
+.pi-auth-accounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 165px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.pi-auth-accounts-list .form-help {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.pi-auth-dropdown {
+  position: relative;
+  flex: 1;
+  min-width: 210px;
+}
+
+.pi-auth-dropdown-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0.68rem 0.9rem;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.pi-auth-dropdown-trigger:hover {
+  border-color: rgba(148, 163, 184, 0.35);
+}
+
+.pi-auth-dropdown-trigger:focus-visible,
+.pi-auth-dropdown.open .pi-auth-dropdown-trigger {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--primary-glow);
+  background: rgba(15, 23, 42, 0.9);
+}
+
+.pi-auth-dropdown-caret {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.pi-auth-dropdown.open .pi-auth-dropdown-caret {
+  transform: rotate(180deg);
+}
+
+.pi-auth-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.pi-auth-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pi-auth-dropdown-item:hover {
+  background: rgba(99, 102, 241, 0.18);
+}
+
+.pi-auth-dropdown-item.selected {
+  background: rgba(99, 102, 241, 0.28);
+  color: #c7d2fe;
+}
+
+.pi-auth-item-status {
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.pi-auth-item-status.connected {
+  color: #34d399;
+}
+
 :root {
   --bg-main: #0b0f19;
   --bg-card: rgba(17, 24, 39, 0.75);

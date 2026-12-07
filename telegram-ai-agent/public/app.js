@@ -743,67 +743,114 @@ function fillPiProviderForm(provider) {
   piProviderId && piProviderId.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
+function buildPiProviderRow(p) {
+  const row = document.createElement("div");
+  const isConnected = Boolean(p.configured || p.isDefault);
+  row.style.cssText = isConnected
+    ? "display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; background:rgba(59,130,246,0.08); border:1px solid rgba(59,130,246,0.22); border-radius:8px;"
+    : "display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; background:rgba(15,23,42,0.45); border:1px solid rgba(148,163,184,0.14); border-radius:8px;";
+
+  let badgeHtml = '<span style="font-size:0.65rem; color:#94a3b8; margin-left:4px;">BELUM LOGIN</span>';
+  if (p.isDefault) {
+    badgeHtml = '<span style="font-size:0.65rem; background:#059669; color:#fff; padding:1px 6px; border-radius:4px; margin-left:4px;">DEFAULT AKTIF</span>';
+  } else if (p.configured) {
+    badgeHtml = '<span style="font-size:0.65rem; background:rgba(14,165,233,0.2); color:#38bdf8; border:1px solid rgba(56,189,248,0.35); padding:1px 6px; border-radius:4px; margin-left:4px;">TERHUBUNG</span>';
+  }
+
+  const info = document.createElement("div");
+  info.style.cssText = "min-width:0;";
+  info.innerHTML = `
+    <div style="font-family:monospace; font-size:0.85rem; color:${isConnected ? '#93c5fd' : '#cbd5e1'};">
+      ${escapeHtml(p.id)} ${badgeHtml}
+    </div>
+    <div style="font-size:0.72rem; color:#94a3b8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+      ${escapeHtml(p.name || p.id)} · ${p.builtin ? 'Pi native' : escapeHtml(p.baseUrl)} · ${(p.models || []).length} model${p.builtin ? ` · ${p.configured ? 'login siap' : 'perlu login'}` : ''}
+    </div>`;
+  row.appendChild(info);
+
+  const actions = document.createElement("div");
+  actions.style.cssText = "display:flex; gap:6px; flex-shrink:0;";
+
+  if (!p.builtin) {
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.textContent = 'Edit';
+    editBtn.style.cssText = 'font-size:0.72rem; padding:4px 8px; background:#2563eb; color:#fff; border:none; border-radius:4px; cursor:pointer;';
+    editBtn.addEventListener('click', () => fillPiProviderForm(p));
+    actions.appendChild(editBtn);
+  }
+
+  if (!p.isDefault) {
+    const defBtn = document.createElement("button");
+    defBtn.type = "button";
+    defBtn.textContent = "Aktifkan";
+    defBtn.style.cssText = "font-size:0.72rem; padding:4px 8px; background:#059669; color:#fff; border:none; border-radius:4px; cursor:pointer;";
+    defBtn.disabled = Boolean(p.builtin && !p.configured);
+    if (defBtn.disabled) defBtn.style.opacity = "0.45";
+    defBtn.title = defBtn.disabled ? 'Login provider Pi terlebih dahulu' : 'Jadikan provider default';
+    defBtn.addEventListener('click', () => setDefaultPiProvider(p.id));
+    actions.appendChild(defBtn);
+  }
+
+  if (!p.builtin) {
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.textContent = 'Hapus';
+    delBtn.style.cssText = 'font-size:0.72rem; padding:4px 8px; background:none; color:#f87171; border:1px solid rgba(248,113,113,0.4); border-radius:4px; cursor:pointer;';
+    delBtn.addEventListener('click', () => deletePiProviderFromUi(p.id));
+    actions.appendChild(delBtn);
+  }
+
+  row.appendChild(actions);
+  return row;
+}
+
 function renderPiProviders() {
   if (!piProvidersList) return;
   piProvidersList.innerHTML = "";
   const active = piProvidersCache.find((p) => p.isDefault);
   const summary = document.getElementById("piActiveProviderSummary");
-  if (summary) summary.textContent = active ? `${active.id} (${active.baseUrl || "URL belum diatur"})` : "belum ditemukan";
+  if (summary) {
+    summary.textContent = active
+      ? `${active.id} (${active.builtin ? "Pi native" : (active.baseUrl || "URL belum diatur")})`
+      : "belum ditemukan";
+  }
 
   if (!piProvidersCache.length) {
     piProvidersList.innerHTML = `<span style="font-size: 0.8rem; color: #64748b; font-style: italic;">Belum ada provider di ~/.pi/agent/models.json.</span>`;
     return;
   }
 
-  for (const p of piProvidersCache) {
-    const row = document.createElement("div");
-    row.style.cssText = "display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; background:rgba(59,130,246,0.08); border:1px solid rgba(59,130,246,0.2); border-radius:8px;";
+  const activeProviders = piProvidersCache
+    .filter((p) => p.configured || p.isDefault)
+    .sort((a, b) => Number(Boolean(b.isDefault)) - Number(Boolean(a.isDefault)));
+  const inactiveProviders = piProvidersCache.filter((p) => !p.configured && !p.isDefault);
 
-    const info = document.createElement("div");
-    info.style.cssText = "min-width:0;";
-    info.innerHTML = `
-      <div style="font-family:monospace; font-size:0.85rem; color:#93c5fd;">
-        ${escapeHtml(p.id)} ${p.isDefault ? '<span style="font-size:0.65rem; background:#059669; color:#fff; padding:1px 6px; border-radius:4px; margin-left:4px;">AKTIF</span>' : '<span style="font-size:0.65rem; color:#94a3b8; margin-left:4px;">TIDAK AKTIF</span>'}
-      </div>
-      <div style="font-size:0.72rem; color:#94a3b8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-        ${escapeHtml(p.name || p.id)} · ${p.builtin ? 'Pi native' : escapeHtml(p.baseUrl)} · ${(p.models || []).length} model${p.builtin ? ` · ${p.configured ? 'login siap' : 'perlu login'}` : ''}
-      </div>`;
-    row.appendChild(info);
+  const activeGroup = document.createElement("div");
+  activeGroup.className = "pi-provider-group";
+  activeGroup.innerHTML = `<div class="pi-provider-group-header"><span>Terhubung &amp; Siap Dipakai (${activeProviders.length})</span><span style="font-weight:500; text-transform:none;">Sudah login / profil custom</span></div>`;
+  const activeList = document.createElement("div");
+  activeList.className = "pi-provider-scroll";
+  if (activeProviders.length) {
+    for (const p of activeProviders) activeList.appendChild(buildPiProviderRow(p));
+  } else {
+    activeList.innerHTML = `<span style="font-size: 0.78rem; color: #64748b; font-style: italic;">Belum ada provider yang terhubung. Silakan login atau tambah profil custom.</span>`;
+  }
+  activeGroup.appendChild(activeList);
+  piProvidersList.appendChild(activeGroup);
 
-    const actions = document.createElement("div");
-    actions.style.cssText = "display:flex; gap:6px; flex-shrink:0;";
+  if (inactiveProviders.length) {
+    const details = document.createElement("details");
+    details.className = "pi-provider-details";
+    const summaryEl = document.createElement("summary");
+    summaryEl.innerHTML = `<span>Belum Login / Tidak Aktif (${inactiveProviders.length})</span><span style="font-size:0.7rem; color:#64748b;">Klik untuk lihat daftar</span>`;
+    details.appendChild(summaryEl);
 
-    if (!p.builtin) {
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.textContent = 'Edit';
-      editBtn.style.cssText = 'font-size:0.72rem; padding:4px 8px; background:#2563eb; color:#fff; border:none; border-radius:4px; cursor:pointer;';
-      editBtn.addEventListener('click', () => fillPiProviderForm(p));
-      actions.appendChild(editBtn);
-    }
-
-    if (!p.isDefault) {
-      const defBtn = document.createElement("button");
-      defBtn.type = "button";
-      defBtn.textContent = "Aktifkan";
-      defBtn.style.cssText = "font-size:0.72rem; padding:4px 8px; background:#059669; color:#fff; border:none; border-radius:4px; cursor:pointer;";
-      defBtn.disabled = Boolean(p.builtin && !p.configured);
-      defBtn.title = defBtn.disabled ? 'Login provider Pi terlebih dahulu' : '';
-      defBtn.addEventListener('click', () => setDefaultPiProvider(p.id));
-      actions.appendChild(defBtn);
-    }
-
-    if (!p.builtin) {
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.textContent = 'Hapus';
-      delBtn.style.cssText = 'font-size:0.72rem; padding:4px 8px; background:none; color:#f87171; border:1px solid rgba(248,113,113,0.4); border-radius:4px; cursor:pointer;';
-      delBtn.addEventListener('click', () => deletePiProviderFromUi(p.id));
-      actions.appendChild(delBtn);
-    }
-
-    row.appendChild(actions);
-    piProvidersList.appendChild(row);
+    const inactiveList = document.createElement("div");
+    inactiveList.className = "pi-provider-scroll";
+    for (const p of inactiveProviders) inactiveList.appendChild(buildPiProviderRow(p));
+    details.appendChild(inactiveList);
+    piProvidersList.appendChild(details);
   }
 }
 
@@ -934,7 +981,82 @@ if (btnNewPiProvider) {
 
 // Pi manages provider credentials on the server; this page receives status only.
 const piAuthProvider = document.getElementById('piAuthProvider');
+const piAuthProviderDropdown = document.getElementById('piAuthProviderDropdown');
+const piAuthProviderTrigger = document.getElementById('piAuthProviderTrigger');
+const piAuthProviderLabel = document.getElementById('piAuthProviderLabel');
+const piAuthProviderMenu = document.getElementById('piAuthProviderMenu');
 const piAuthAccounts = document.getElementById('piAuthAccounts');
+let piAuthProvidersCache = [];
+
+function setPiAuthDropdownOpen(open) {
+  if (!piAuthProviderDropdown || !piAuthProviderTrigger || !piAuthProviderMenu) return;
+  piAuthProviderDropdown.classList.toggle('open', open);
+  piAuthProviderTrigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+  piAuthProviderMenu.hidden = !open;
+}
+
+function syncPiAuthDropdownLabel() {
+  if (!piAuthProviderLabel || !piAuthProvider) return;
+  const current = piAuthProvidersCache.find((p) => p.id === piAuthProvider.value);
+  if (!current) {
+    piAuthProviderLabel.textContent = piAuthProvidersCache.length ? 'Pilih provider…' : 'Tidak ada provider';
+  } else {
+    const status = current.configured ? '✓ Terhubung' : '○ Belum login';
+    piAuthProviderLabel.textContent = `${current.name || current.id} (${status})`;
+  }
+  if (piAuthProviderMenu) {
+    for (const item of piAuthProviderMenu.querySelectorAll('.pi-auth-dropdown-item')) {
+      const selected = item.dataset.value === piAuthProvider.value;
+      item.classList.toggle('selected', selected);
+      item.setAttribute('aria-selected', selected ? 'true' : 'false');
+    }
+  }
+}
+
+function renderPiAuthDropdown(providers) {
+  if (!piAuthProviderMenu || !piAuthProvider) return;
+  piAuthProviderMenu.replaceChildren();
+  for (const provider of providers) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.role = 'option';
+    item.className = 'pi-auth-dropdown-item';
+    item.dataset.value = provider.id;
+
+    const label = document.createElement('span');
+    label.textContent = provider.name || provider.id;
+
+    const status = document.createElement('span');
+    status.className = `pi-auth-item-status${provider.configured ? ' connected' : ''}`;
+    status.textContent = `${provider.configured ? '✓ Terhubung' : '○ Belum login'} · ${provider.authType === 'oauth' ? 'OAuth' : 'API key'}`;
+
+    item.append(label, status);
+    item.addEventListener('click', () => {
+      piAuthProvider.value = provider.id;
+      syncPiAuthDropdownLabel();
+      setPiAuthDropdownOpen(false);
+    });
+    piAuthProviderMenu.appendChild(item);
+  }
+  syncPiAuthDropdownLabel();
+}
+
+if (piAuthProviderTrigger) {
+  piAuthProviderTrigger.addEventListener('click', () => {
+    const isOpen = piAuthProviderDropdown?.classList.contains('open');
+    setPiAuthDropdownOpen(!isOpen);
+  });
+}
+
+document.addEventListener('click', (event) => {
+  if (piAuthProviderDropdown && !piAuthProviderDropdown.contains(event.target)) {
+    setPiAuthDropdownOpen(false);
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') setPiAuthDropdownOpen(false);
+});
 const piAuthFlowBox = document.getElementById('piAuthFlowBox');
 const piAuthLink = document.getElementById('piAuthLink');
 const piAuthMessage = document.getElementById('piAuthMessage');
@@ -980,6 +1102,7 @@ function renderPiFlow(flow) {
     piPollTimer = null;
     piAuthAnswer.value = '';
     loadPiAuthStatus();
+    if (flow.state === 'complete') loadPiProviders();
   }
 }
 
@@ -1003,9 +1126,13 @@ async function loadPiAuthStatus() {
   try {
     const data = await piAuthRequest('status');
     const selected = piAuthProvider.value;
+    const sorted = [...(data.providers || [])].sort(
+      (a, b) => Number(Boolean(b.configured)) - Number(Boolean(a.configured))
+    );
+    piAuthProvidersCache = sorted;
     piAuthProvider.replaceChildren();
     piAuthAccounts.replaceChildren();
-    for (const provider of data.providers) {
+    for (const provider of sorted) {
       const option = document.createElement('option');
       option.value = provider.id;
       option.textContent = provider.name || provider.id;
@@ -1015,9 +1142,10 @@ async function loadPiAuthStatus() {
       row.textContent = `${provider.configured ? '✓ Terhubung' : '○ Belum login'} · ${provider.name || provider.id} (${provider.authType === 'oauth' ? 'OAuth' : 'API key'})`;
       piAuthAccounts.appendChild(row);
     }
-    if (!data.providers.length) piAuthAccounts.textContent = 'Tidak ada provider Pi yang mendukung login dari web.';
-    if (data.providers.some((p) => p.id === selected)) piAuthProvider.value = selected;
-    else if (data.providers.some((p) => p.id === 'openai-codex')) piAuthProvider.value = 'openai-codex';
+    if (!sorted.length) piAuthAccounts.textContent = 'Tidak ada provider Pi yang mendukung login dari web.';
+    if (sorted.some((p) => p.id === selected)) piAuthProvider.value = selected;
+    else if (sorted.some((p) => p.id === 'openai-codex')) piAuthProvider.value = 'openai-codex';
+    renderPiAuthDropdown(sorted);
     if (data.login?.id && !activePiFlowId) {
       renderPiFlow(data.login);
       if (!['complete', 'error'].includes(data.login.state)) pollPiFlow();
@@ -1040,7 +1168,10 @@ if (btnPiLogin) btnPiLogin.addEventListener('click', async () => {
     btnPiLogin.disabled = false;
   }
 });
-if (btnPiRefresh) btnPiRefresh.addEventListener('click', loadPiAuthStatus);
+if (btnPiRefresh) btnPiRefresh.addEventListener('click', () => {
+  loadPiAuthStatus();
+  loadPiProviders();
+});
 if (btnPiSubmit) btnPiSubmit.addEventListener('click', async () => {
   if (!piAuthAnswer.value.trim()) return;
   btnPiSubmit.disabled = true;

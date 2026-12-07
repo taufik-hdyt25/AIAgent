@@ -432,10 +432,17 @@ model-id-lain | Nama Model" style="width: 100%; margin-bottom: 8px; resize: vert
             </div>
           </div>
           <div class="card-body">
-            <div id="piAuthAccounts" aria-live="polite" style="margin-bottom: 12px;">Memuat status provider…</div>
+            <div id="piAuthAccounts" class="pi-auth-accounts-list" aria-live="polite">Memuat status provider…</div>
             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-              <label for="piAuthProvider" class="form-label" style="margin: 0;">PROVIDER</label>
-              <select id="piAuthProvider" class="form-select font-mono" style="flex: 1; min-width: 160px;"></select>
+              <label for="piAuthProviderTrigger" class="form-label" style="margin: 0;">PROVIDER</label>
+              <div class="pi-auth-dropdown" id="piAuthProviderDropdown">
+                <select id="piAuthProvider" hidden aria-hidden="true" tabindex="-1"></select>
+                <button type="button" id="piAuthProviderTrigger" class="pi-auth-dropdown-trigger" aria-haspopup="listbox" aria-expanded="false">
+                  <span id="piAuthProviderLabel">Memuat provider…</span>
+                  <span class="pi-auth-dropdown-caret" aria-hidden="true">▾</span>
+                </button>
+                <div id="piAuthProviderMenu" class="pi-auth-dropdown-menu" role="listbox" hidden></div>
+              </div>
               <button type="button" id="btnPiLogin" class="btn btn-primary">Login</button>
               <button type="button" id="btnPiRefresh" class="btn btn-secondary">Refresh status</button>
             </div>
