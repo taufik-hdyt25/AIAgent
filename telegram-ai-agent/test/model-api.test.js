@@ -37,6 +37,9 @@ test('model API serves native Pi models, hides old profiles, and removes gateway
         assert.equal(list.defaultProvider, 'openai-codex');
         assert(list.providers.some(p => p.id === 'openai-codex' && p.builtin));
         assert(list.providers.some(p => p.id === 'extra'));
+        assert(list.providers.every(p => typeof p.configured === 'boolean'), 'every provider reports a login state');
+        assert.equal(list.providers.find(p => p.id === 'extra').configured, true);
+        assert.equal(list.providers.find(p => p.id === 'openai-codex').configured, false);
         assert(!list.providers.some(p => p.id === 'aiconnect'));
         assert(!JSON.stringify(list).includes('private-'));
         for (const route of ['/api/cliproxy/status', '/api/cliproxy/credentials', '/api/models/remote']) {

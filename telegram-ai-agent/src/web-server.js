@@ -180,13 +180,18 @@ async function piProviderOptions() {
   const activeId = await activePiProviderId();
   const profiles = (await listPiProviders()).filter((p) => !isLegacyGatewayProvider(p.id, p.baseUrl));
   const { providers } = await (await getPiAuthService()).status();
+  const configured = new Map(providers.map((p) => [p.id, p.configured]));
   const catalog = await getAllPiProviderModels();
   for (const item of providers) {
     if (profiles.some((p) => p.id === item.id)) continue;
     profiles.push({ id: item.id, name: item.name, builtin: true, baseUrl: '', hasApiKey: false,
       models: catalog.filter((m) => m.provider === item.id), isDefault: item.id === activeId });
   }
-  return profiles.map((p) => ({ ...p, isDefault: p.id === activeId }));
+  return profiles.map((p) => ({
+    ...p,
+    configured: configured.get(p.id) ?? Boolean(p.hasApiKey),
+    isDefault: p.id === activeId,
+  }));
 }
 
 // Buat server HTTP native Node.js
