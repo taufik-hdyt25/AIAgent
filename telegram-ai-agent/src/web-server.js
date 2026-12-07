@@ -81,7 +81,6 @@ import {
   saveCustomModels,
   getAllPiProviderModels,
 } from "./config/models.js";
-import { hasCustomSelection, visibleCatalog } from './services/model-catalog.js';
 import { clearUserPiModels } from "./services/context-store.js";
 import {
   listPiProviders,
@@ -163,16 +162,16 @@ async function activePiProviderId() {
 // Model list shown in Web Settings must match providers that are logged in
 // (OAuth/API key) right now. Saved preferences stay on disk, but a model whose
 // provider lost its login never appears in the allowed-model chips.
-async function connectedAllowedModels(custom, activeId) {
+async function connectedAllowedModels() {
   const connected = new Set((await getAllPiProviderModels()).map((m) => m.id));
-  const raw = custom?.piProvider === activeId ? (custom.piModels || []) : await getModelList();
-  return (Array.isArray(raw) ? raw : []).filter((m) => connected.has(typeof m === "string" ? m : m?.id));
+  const raw = await getModelList();
+  return raw.filter((m) => connected.has(typeof m === "string" ? m : m?.id));
 }
 
-async function publicCustomModels(custom, activeId) {
+async function publicCustomModels(custom) {
   return {
     ...custom,
-    piModels: await connectedAllowedModels(custom, activeId),
+    piModels: await connectedAllowedModels(),
   };
 }
 
@@ -1283,7 +1282,7 @@ events: events.slice(-25).reverse(),
           await clearUserPiModels();
           return sendJson(200, { ok: true, message: `Provider default: ${id}.`,
             providers: await piProviderOptions(), defaultProvider: id,
-            piModels: models, piAllModels: allModels, piModel: chosen });
+            piModels: await getModelList(), piAllModels: allModels, piModel: chosen });
         }
 
         const normalizedPayload = {
@@ -1298,29 +1297,11 @@ events: events.slice(-25).reverse(),
         const savedId = await savePiProvider(normalizedPayload);
         const activeId = await activePiProviderId();
         if (savedId === activeId) {
-          const saved = await getPiProviderRaw(savedId);
-          const savedModels = Array.isArray(saved?.models) ? saved.models : [];
-          const custom = (await loadCustomModels()) || {};
-          const curated = hasCustomSelection(custom, savedId, previousProvider?.models || []);
-          const visible = visibleCatalog(custom, savedId, savedModels, previousProvider?.models || []);
-          custom.piProvider = savedId;
-          custom.piModelSelection = curated ? "custom" : "all";
-          if (visible.length > 0) {
-            custom.piModels = visible;
-            const firstId = typeof visible[0] === "string" ? visible[0] : visible[0]?.id;
-            const currentId = process.env.PI_MODEL || "";
-            const stillExists = visible.some(
-              (m) => (typeof m === "string" ? m : m?.id) === currentId
-            );
-            if (firstId && !stillExists) {
-              await updateEnvFile({ PI_MODEL: firstId });
-              process.env.PI_MODEL = firstId;
-            }
-          } else {
-            custom.piModels = [];
-            await updateEnvFile({ PI_MODEL: "" });
+          const catalog = await getAllPiProviderModels();
+          if (!catalog.some((m) => m.id === sanitizePiModelSelection(process.env.PI_MODEL))) {
+            const firstModel = catalog.find((m) => m.provider === savedId);
+            if (firstModel) await updateEnvFile({ PI_MODEL: firstModel.id });
           }
-          await saveCustomModels(custom);
         }
         return sendJson(200, {
           ok: true,
@@ -1342,7 +1323,7 @@ events: events.slice(-25).reverse(),
         const custom = (await loadCustomModels()) || {};
         return sendJson(200, {
           ok: true,
-          customModels: await publicCustomModels(custom, await activePiProviderId()),
+          customModels: await publicCustomModels(custom),
         });
       } catch (err) {
         return sendError(500, err.message);
@@ -1356,11 +1337,8 @@ events: events.slice(-25).reverse(),
         const payload = JSON.parse(body || "{}");
         const existing = (await loadCustomModels()) || {};
         const engineKey = 'piModels';
-        const currentProvider = await activePiProviderId();
-        if (['add', 'remove'].includes(payload.action)) {
-          if (existing.piProvider !== currentProvider || !Array.isArray(existing.piModels)) {
-            existing.piModels = await getModelList();
-          }
+        if (['add', 'remove'].includes(payload.action) && !Array.isArray(existing.piModels)) {
+          existing.piModels = await getModelList();
         }
 
         if (payload.action === "reset") {
@@ -1375,21 +1353,17 @@ events: events.slice(-25).reverse(),
           return sendJson(200, {
             ok: true,
             message: "Semua model dari katalog ditampilkan.",
-            customModels: await publicCustomModels(existing, currentProvider),
+            customModels: await publicCustomModels(existing),
             options: await getModelList(),
           });
         }
 
         if (payload.action === "add" && payload.modelId) {
           existing.piModelSelection = "custom";
-          existing.piProvider = currentProvider;
-          if (!Array.isArray(existing[engineKey])) {
-            const currentList = await getModelList();
-            existing[engineKey] = [...currentList];
-          }
+          if (!Array.isArray(existing[engineKey])) existing[engineKey] = await getModelList();
           const id = String(payload.modelId).trim();
-          if (!(await getAllPiProviderModels()).some((m) => m.id === id && m.provider === currentProvider)) {
-            return sendError(400, 'Pilih model dari katalog provider Pi aktif.');
+          if (!(await getAllPiProviderModels()).some((m) => m.id === id)) {
+            return sendError(400, 'Pilih model dari provider Pi yang sudah terhubung.');
           }
           const name = payload.name ? String(payload.name).trim() : id;
           if (!existing[engineKey].some((m) => ((m.id || m) + "").trim().toLowerCase() === id.toLowerCase())) {
@@ -1400,18 +1374,14 @@ events: events.slice(-25).reverse(),
           return sendJson(200, {
             ok: true,
             message: `Model '${id}' berhasil ditambahkan ke daftar yang diizinkan.`,
-            customModels: await publicCustomModels(existing, currentProvider),
+            customModels: await publicCustomModels(existing),
             options: await getModelList(),
           });
         }
 
         if (payload.action === "remove" && payload.modelId) {
           existing.piModelSelection = "custom";
-          existing.piProvider = currentProvider;
-          if (!Array.isArray(existing[engineKey])) {
-            const currentList = await getModelList();
-            existing[engineKey] = [...currentList];
-          }
+          if (!Array.isArray(existing[engineKey])) existing[engineKey] = await getModelList();
           const targetId = payload.modelId.trim().toLowerCase();
           existing[engineKey] = existing[engineKey].filter(
             (m) => ((m.id || m) + "").trim().toLowerCase() !== targetId
@@ -1429,7 +1399,7 @@ events: events.slice(-25).reverse(),
           return sendJson(200, {
             ok: true,
             message: `Model '${payload.modelId}' berhasil dihapus dari daftar.`,
-            customModels: await publicCustomModels(existing, currentProvider),
+            customModels: await publicCustomModels(existing),
             options: await getModelList(),
           });
         }

@@ -24,7 +24,7 @@ test('builtin Pi catalog replaces gateway models without deleting unrelated cust
       assert(!catalog.some(m => m.provider === 'openai-codex'));
       assert(catalog.some(m => m.id === 'extra/test'));
       assert(!catalog.some(m => m.id === 'unconfigured/hidden' || m.id.includes('aiconnect')));
-      assert.deepEqual(await getModelList(), []);
+      assert.deepEqual((await getModelList()).map(m => m.id), ['extra/test']);
     `;
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
       cwd: dir, env: { ...process.env, HOME: dir, ENV_FILE: path.join(dir, '.env'), PI_PROVIDER: 'aiconnect', PI_MODEL: 'openai-codex-oauth:gpt-5.6-luna', AICONNECT_URL: 'http://127.0.0.1:3013' },

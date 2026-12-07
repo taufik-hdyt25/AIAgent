@@ -2,8 +2,6 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { DATA_DIR } from "./env.js";
-import { getPiProviderRaw } from "../services/pi-provider-service.js";
-import { visibleCatalog } from '../services/model-catalog.js';
 
 const MODELS_FILE = path.join(DATA_DIR, "models.json");
 
@@ -62,20 +60,15 @@ export async function getAllPiProviderModels() {
   return models;
 }
 
-export async function getActivePiProviderModels() {
-  const { isLegacyGatewayProvider } = await import('../services/model-catalog.js');
-  const rawId = process.env.PI_PROVIDER || 'openai-codex';
-  const activeProfile = await getPiProviderRaw(rawId).catch(() => null);
-  const providerId = isLegacyGatewayProvider(rawId, activeProfile?.baseUrl) ? 'openai-codex' : rawId;
-  const catalog = await getAllPiProviderModels();
-  const models = catalog.filter((m) => m.provider === providerId);
-  const custom = await loadCustomModels();
-  return visibleCatalog(custom, providerId, models);
-}
-
+// The allowed list spans every connected provider (login or API key), not just
+// the active one. A curated list narrows that union; 'all' keeps everything.
 export async function getModelList() {
   try {
-    return await getActivePiProviderModels();
+    const catalog = await getAllPiProviderModels();
+    const custom = await loadCustomModels();
+    if (custom?.piModelSelection !== "custom" || !Array.isArray(custom.piModels)) return catalog;
+    const allowed = new Set(custom.piModels.map((m) => (typeof m === "string" ? m : m?.id)).filter(Boolean));
+    return catalog.filter((m) => allowed.has(m.id));
   } catch (err) {
     console.error('[Models] Katalog Pi tidak tersedia:', err.message);
     return [];
