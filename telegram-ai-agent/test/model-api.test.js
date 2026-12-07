@@ -55,3 +55,37 @@ test('model API serves native Pi models, hides old profiles, and removes gateway
     assert.equal(result.status, 0, result.stderr || result.error?.message);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('allowed-model list never shows models from providers that are not logged in', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'th-allowed-models-'));
+  try {
+    await mkdir(path.join(dir, 'data'));
+    await mkdir(path.join(dir, '.pi', 'agent'), { recursive: true });
+    await writeFile(path.join(dir, '.env'), 'PI_PROVIDER=openai-codex\nPI_MODEL=openai-codex/gpt-5.6-luna\n');
+    await writeFile(path.join(dir, 'data', 'models.json'), JSON.stringify({
+      piProvider: 'openai-codex',
+      piModelSelection: 'custom',
+      piModels: [{ id: 'openai-codex/gpt-5.6-luna', name: 'GPT Luna' }],
+    }));
+    const moduleUrl = pathToFileURL(path.resolve('src/web-server.js')).href;
+    const code = `
+      import assert from 'node:assert/strict';
+      const { createWebServer } = await import(${JSON.stringify(moduleUrl)});
+      const server = createWebServer();
+      await new Promise(done => server.listen(0, '127.0.0.1', done));
+      const base = 'http://127.0.0.1:' + server.address().port;
+      try {
+        const allowed = await (await fetch(base + '/api/custom-models')).json();
+        assert.deepEqual(allowed.customModels.piModels, []);
+        const settings = await (await fetch(base + '/api/settings')).json();
+        assert.deepEqual(settings.customModels.piModels, []);
+        assert.deepEqual(settings.options.piModels, []);
+      } finally { server.closeAllConnections(); await new Promise(done => server.close(done)); }
+    `;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+      cwd: dir, env: { ...process.env, HOME: dir, ENV_FILE: path.join(dir, '.env'), PI_PROVIDER: 'openai-codex', PI_MODEL: 'openai-codex/gpt-5.6-luna' },
+      encoding: 'utf8', timeout: 30_000,
+    });
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

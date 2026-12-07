@@ -160,6 +160,22 @@ async function activePiProviderId() {
   return isLegacyGatewayProvider(id, profile?.baseUrl) ? 'openai-codex' : id;
 }
 
+// Model list shown in Web Settings must match providers that are logged in
+// (OAuth/API key) right now. Saved preferences stay on disk, but a model whose
+// provider lost its login never appears in the allowed-model chips.
+async function connectedAllowedModels(custom, activeId) {
+  const connected = new Set((await getAllPiProviderModels()).map((m) => m.id));
+  const raw = custom?.piProvider === activeId ? (custom.piModels || []) : await getModelList();
+  return (Array.isArray(raw) ? raw : []).filter((m) => connected.has(typeof m === "string" ? m : m?.id));
+}
+
+async function publicCustomModels(custom, activeId) {
+  return {
+    ...custom,
+    piModels: await connectedAllowedModels(custom, activeId),
+  };
+}
+
 async function piProviderOptions() {
   const activeId = await activePiProviderId();
   const profiles = (await listPiProviders()).filter((p) => !isLegacyGatewayProvider(p.id, p.baseUrl));
@@ -1321,9 +1337,7 @@ events: events.slice(-25).reverse(),
         const custom = (await loadCustomModels()) || {};
         return sendJson(200, {
           ok: true,
-          customModels: {
-            piModels: custom.piProvider === await activePiProviderId() ? (custom.piModels || []) : await getModelList(),
-          },
+          customModels: await publicCustomModels(custom, await activePiProviderId()),
         });
       } catch (err) {
         return sendError(500, err.message);
@@ -1356,7 +1370,7 @@ events: events.slice(-25).reverse(),
           return sendJson(200, {
             ok: true,
             message: "Semua model dari katalog ditampilkan.",
-            customModels: existing,
+            customModels: await publicCustomModels(existing, currentProvider),
             options: await getModelList(),
           });
         }
@@ -1381,7 +1395,7 @@ events: events.slice(-25).reverse(),
           return sendJson(200, {
             ok: true,
             message: `Model '${id}' berhasil ditambahkan ke daftar yang diizinkan.`,
-            customModels: existing,
+            customModels: await publicCustomModels(existing, currentProvider),
             options: await getModelList(),
           });
         }
@@ -1410,7 +1424,7 @@ events: events.slice(-25).reverse(),
           return sendJson(200, {
             ok: true,
             message: `Model '${payload.modelId}' berhasil dihapus dari daftar.`,
-            customModels: existing,
+            customModels: await publicCustomModels(existing, currentProvider),
             options: await getModelList(),
           });
         }
