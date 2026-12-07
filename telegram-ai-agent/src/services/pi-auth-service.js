@@ -5,7 +5,7 @@ const DEFAULT_MODEL = 'openai-codex/gpt-5.6-luna';
 const LOGIN_TIMEOUT_MS = 5 * 60_000;
 let sharedService;
 
-async function registerExtensionProviders(runtime) {
+async function registerExtensionProviders(runtime, { allowNetwork = false } = {}) {
   try {
     const { DefaultResourceLoader, getAgentDir } = await import('@earendil-works/pi-coding-agent');
     if (typeof DefaultResourceLoader !== 'function' || typeof getAgentDir !== 'function') return;
@@ -13,10 +13,14 @@ async function registerExtensionProviders(runtime) {
     await loader.reload();
     const exts = loader.getExtensions();
     for (const reg of exts.runtime?.pendingProviderRegistrations || []) {
-      if (reg?.name && reg?.config) runtime.registerProvider(reg.name, reg.config);
+      if (reg?.name && reg?.config && typeof runtime.registerProvider === 'function') {
+        runtime.registerProvider(reg.name, reg.config);
+      }
     }
     if (typeof runtime.refresh === 'function') {
-      await runtime.refresh({ allowNetwork: false }).catch(() => {});
+      await runtime.refresh({ allowNetwork })
+        .catch(() => (allowNetwork ? runtime.refresh({ allowNetwork: false }) : undefined))
+        .catch(() => {});
     }
   } catch (err) {
     console.warn('[PiAuth] Gagal memuat provider ekstensi Pi:', err?.message || err);
@@ -56,7 +60,10 @@ export function createPiAuthService(runtime) {
     !isLegacyGatewayProvider(p.id, p.baseUrl) && (p.auth?.oauth?.login || p.auth?.apiKey?.login));
 
   return {
-    async status() {
+    async status({ refresh = false } = {}) {
+      if (refresh && typeof runtime.registerProvider === 'function') {
+        await registerExtensionProviders(runtime, { allowNetwork: true });
+      }
       const configured = await Promise.all(providers().map(async (p) => {
         const auth = await runtime.checkAuth(p.id).catch(() => null);
         return {
@@ -107,7 +114,12 @@ export function createPiAuthService(runtime) {
             controller.signal.addEventListener('abort', () => reject(new Error('Login kedaluwarsa.')), { once: true });
           });
         },
-      }).then(() => {
+      }).then(async () => {
+        if (typeof runtime.refresh === 'function') {
+          await runtime.refresh({ allowNetwork: true })
+            .catch(() => runtime.refresh({ allowNetwork: false }))
+            .catch(() => {});
+        }
         flow.state = 'complete';
         flow.prompt = null;
         changed();

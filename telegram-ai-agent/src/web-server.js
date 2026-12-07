@@ -496,7 +496,7 @@ export function createWebServer() {
       try {
         const service = await getPiAuthService();
         if (pathname === '/api/pi-auth/status' && req.method === 'GET') {
-          return sendJson(200, { ok: true, ...await service.status() });
+          return sendJson(200, { ok: true, ...await service.status({ refresh: url.searchParams.get('refresh') === '1' }) });
         }
         if (pathname === '/api/pi-auth/start' && req.method === 'POST') {
           const payload = JSON.parse(await readBody(req, 8192) || '{}');

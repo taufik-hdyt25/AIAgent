@@ -1178,10 +1178,10 @@ function pollPiFlow() {
   }, 2500);
 }
 
-async function loadPiAuthStatus() {
+async function loadPiAuthStatus({ refresh = false } = {}) {
   if (!piAuthAccounts) return;
   try {
-    const data = await piAuthRequest('status');
+    const data = await piAuthRequest(refresh ? 'status?refresh=1' : 'status');
     const selected = piAuthProvider.value;
     const sorted = [...(data.providers || [])].sort(
       (a, b) => Number(Boolean(b.configured)) - Number(Boolean(a.configured))
@@ -1225,9 +1225,15 @@ if (btnPiLogin) btnPiLogin.addEventListener('click', async () => {
     btnPiLogin.disabled = false;
   }
 });
-if (btnPiRefresh) btnPiRefresh.addEventListener('click', () => {
-  loadPiAuthStatus();
-  loadPiProviders();
+if (btnPiRefresh) btnPiRefresh.addEventListener('click', async () => {
+  btnPiRefresh.disabled = true;
+  try {
+    await loadPiAuthStatus({ refresh: true });
+    await loadPiProviders();
+    showToast('Status & model provider Pi diperbarui.', 'info');
+  } finally {
+    btnPiRefresh.disabled = false;
+  }
 });
 if (btnPiSubmit) btnPiSubmit.addEventListener('click', async () => {
   if (!piAuthAnswer.value.trim()) return;
