@@ -79,11 +79,39 @@
     .btn-link:hover { border-color: var(--cyan); }
 
     .side-panel {
-      position: fixed; top: 70px; right: 14px; width: min(380px, calc(100vw - 28px));
-      max-height: calc(100vh - 105px); overflow-y: auto; scrollbar-width: thin;
+      position: fixed; top: 70px; right: 14px; width: min(360px, calc(100vw - 28px));
+      max-height: calc(100vh - 150px); overflow-y: auto; scrollbar-width: thin;
       display: flex; flex-direction: column; gap: 10px; z-index: 20; pointer-events: none;
       padding-bottom: 4px;
     }
+    .side-panel.collapsed .card:not(.panel-controls-card) { display: none; }
+    .panel-controls-card {
+      pointer-events: auto;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 7px 10px; border-radius: 12px;
+      background: rgba(15, 23, 42, 0.86); border: 1px solid var(--border); backdrop-filter: blur(12px);
+    }
+    .panel-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+    .panel-tab {
+      background: transparent; color: var(--muted); border: 1px solid transparent;
+      border-radius: 8px; padding: 4px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer;
+    }
+    .panel-tab.active { background: rgba(56, 189, 248, 0.16); color: var(--cyan); border-color: rgba(56, 189, 248, 0.35); }
+    .panel-toggle-btn {
+      background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 4px 9px; font-size: 10.5px; font-weight: 700; cursor: pointer;
+    }
+    .panel-toggle-btn:hover { border-color: var(--cyan); }
+    .cam-presets {
+      position: fixed; top: 68px; left: 14px; z-index: 20;
+      display: flex; flex-wrap: wrap; gap: 6px; max-width: min(460px, calc(100vw - 28px));
+    }
+    .cam-btn {
+      font-size: 10.5px; font-weight: 600; color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.78); border: 1px solid var(--border); backdrop-filter: blur(10px);
+      padding: 5px 9px; border-radius: 999px; cursor: pointer; transition: border-color 0.2s, color 0.2s, background 0.2s;
+    }
+    .cam-btn:hover, .cam-btn.active { border-color: var(--cyan); color: #fff; background: rgba(56, 189, 248, 0.18); }
     .card {
       pointer-events: auto; background: linear-gradient(145deg, rgba(15,23,42,.88), rgba(15,23,42,.68));
       border: 1px solid var(--border); backdrop-filter: blur(12px); border-radius: 14px; padding: 12px;
@@ -142,10 +170,12 @@
     .cmd-btn:disabled { opacity: 0.55; cursor: wait; }
 
     @media (max-width: 760px) {
-      .topbar { top: 8px; left: 8px; right: 8px; }
-      .topbar .pill-bar { max-width: calc(100vw - 16px); }
-      .topbar > div:last-child { display:none !important; }
-      .side-panel { top: 62px; right: 8px; width: min(330px, calc(100vw - 16px)); max-height: calc(100vh - 135px); }
+      .topbar { top: 8px; left: 8px; right: 8px; gap: 6px; }
+      .topbar .pill-bar { max-width: calc(100vw - 16px); padding: 6px 10px; gap: 6px; }
+      .topbar-actions { gap: 4px !important; }
+      .topbar-actions .btn-link { padding: 6px 8px; font-size: 10.5px; }
+      .cam-presets { top: auto; bottom: 72px; left: 8px; right: 8px; max-width: none; }
+      .side-panel { top: 94px; right: 8px; width: min(320px, calc(100vw - 16px)); max-height: calc(100vh - 220px); }
       .command-dock { bottom: 8px; width: calc(100vw - 16px); }
       .cmd-select { max-width: 105px; }
       .cmd-btn { padding-inline: 10px; }
@@ -170,34 +200,52 @@
       <span class="chip" id="chipVps">VPS: memuat...</span>
       <span class="chip" id="chipRouter">Router: Auto</span>
     </div>
-    <div style="display:flex; gap:8px;">
+    <div class="topbar-actions" style="display:flex; gap:8px;">
       <button type="button" id="btnSound" class="btn-link">🔊 Sound: ON</button>
       <a href="/chat.html" class="btn-link">💬 Chat</a>
       <a href="/index.html" class="btn-link">⚙️ Web Settings</a>
     </div>
   </div>
 
-  <div class="side-panel">
-    <div class="card">
+  <div class="cam-presets" id="camPresets" aria-label="Preset kamera">
+    <button type="button" class="cam-btn active" data-cam="overview">🏢 Overview</button>
+    <button type="button" class="cam-btn" data-cam="owner">👑 Owner</button>
+    <button type="button" class="cam-btn" data-cam="ceo">🎯 CEO</button>
+    <button type="button" class="cam-btn" data-cam="coder">💻 Coder</button>
+    <button type="button" class="cam-btn" data-cam="writer">✍️ Writer</button>
+    <button type="button" class="cam-btn" data-cam="sentry">🛡️ Sentry</button>
+  </div>
+
+  <div class="side-panel" id="sidePanel">
+    <div class="panel-controls-card">
+      <div class="panel-tabs">
+        <button type="button" class="panel-tab active" data-panel-tab="all">Semua</button>
+        <button type="button" class="panel-tab" data-panel-tab="live">Live</button>
+        <button type="button" class="panel-tab" data-panel-tab="project">Project</button>
+      </div>
+      <button type="button" class="panel-toggle-btn" id="btnToggleSidePanel">Sembunyikan</button>
+    </div>
+    <div class="card" data-panel-group="summary">
       <div class="card-header"><h3>Ringkasan Operasional</h3><span class="card-subtitle" id="summaryUpdated">live</span></div>
       <div class="summary-grid">
         <div class="summary-stat"><strong id="summaryActivity">—</strong><span>Aktivitas hari ini</span></div>
         <div class="summary-stat"><strong id="summaryMemory">—</strong><span>RAM host</span></div>
+        <div class="summary-stat"><strong id="summaryUptime">—</strong><span>Uptime host</span></div>
       </div>
     </div>
-    <div class="card">
+    <div class="card" data-panel-group="live">
       <h3>Inspektur Agent</h3>
       <div id="inspectorBody" style="font-size:12px; line-height:1.5; color:#cbd5e1;">
         Klik nama atau karakter 3D untuk melihat detail peran &amp; modelnya.
       </div>
     </div>
-    <div class="card">
+    <div class="card" data-panel-group="live">
       <h3>Aktivitas Kantor Live</h3>
       <div class="feed" id="activityFeed">
         <div class="feed-item">Memuat aktivitas kantor...</div>
       </div>
     </div>
-    <div class="card timeline-panel" id="projectActivity">
+    <div class="card timeline-panel" id="projectActivity" data-panel-group="project">
       <div class="card-header"><h3>Aktivitas Project Hari Ini</h3><span class="card-subtitle">timeline</span></div>
       <div class="timeline-list">Memuat aktivitas...</div>
     </div>
@@ -310,10 +358,35 @@
     coolFill.position.set(5, 4.2, -1);
     scene.add(coolFill);
 
-    // Warm Wooden Office Floor + Carpet (Fully Enclosed 1-Room Studio)
+    // Warm Wooden Parquet Office Floor + Carpet (Fully Enclosed 1-Room Studio)
+    function createWoodFloorTexture() {
+      const c = document.createElement("canvas");
+      c.width = 512; c.height = 512;
+      const g = c.getContext("2d");
+      g.fillStyle = "#3f3228";
+      g.fillRect(0, 0, 512, 512);
+      const plankH = 64;
+      const tones = ["#46382d", "#3d3026", "#4b3b2f", "#382c23"];
+      for (let y = 0; y < 512; y += plankH) {
+        const offset = ((y / plankH) % 2) * 128;
+        for (let x = -128; x < 512; x += 256) {
+          g.fillStyle = tones[((x + y) / 64 + 10) % tones.length];
+          g.fillRect(x + offset + 2, y + 2, 252, plankH - 4);
+          g.fillStyle = "rgba(255,255,255,0.025)";
+          g.fillRect(x + offset + 2, y + 14, 252, 2);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(5, 4);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
     const floor = new THREE.Mesh(
       new THREE.BoxGeometry(22, 0.3, 18.2),
-      new THREE.MeshStandardMaterial({ color: 0x3f3228, roughness: 0.72, metalness: 0.05 })
+      new THREE.MeshStandardMaterial({ map: createWoodFloorTexture(), roughness: 0.65, metalness: 0.06 })
     );
     floor.position.set(0, -0.15, 1.6);
     floor.receiveShadow = true;
@@ -326,6 +399,15 @@
     ceoRug.position.set(0, 0.015, -1.0);
     ceoRug.receiveShadow = true;
     scene.add(ceoRug);
+
+    // Lounge area rug
+    const loungeRug = new THREE.Mesh(
+      new THREE.BoxGeometry(3.8, 0.025, 4.2),
+      new THREE.MeshStandardMaterial({ color: 0x263246, roughness: 0.92 })
+    );
+    loungeRug.position.set(7.9, 0.012, 2.2);
+    loungeRug.receiveShadow = true;
+    scene.add(loungeRug);
 
     // Enclosed Cinematic Walls (Height 6.2m) + Panoramic Back Window + Front Entrance Wall + Ceiling
     const wallMat = new THREE.MeshStandardMaterial({ color: 0x243042, roughness: 0.72, metalness: 0.08 });
@@ -425,10 +507,90 @@
     addBookshelf(-9.5, -2.5, Math.PI / 2);
     addBookshelf(9.5, -2.5, -Math.PI / 2);
 
-    // Kanban / Whiteboard on left wall
-    const board = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.6, 2.8), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 }));
-    board.position.set(-9.8, 2.4, 1.8);
-    scene.add(board);
+    // Acoustic Wood-Slat Accent Panels on Left & Right Walls
+    const slatMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.65 });
+    for (const sideX of [-10.84, 10.84]) {
+      for (let sz = -5.2; sz <= 6.2; sz += 0.34) {
+        if (sideX < 0 && sz > 0.2 && sz < 3.4) continue; // space for Kanban board
+        const slat = new THREE.Mesh(new THREE.BoxGeometry(0.05, 4.6, 0.14), slatMat);
+        slat.position.set(sideX, 2.3, sz);
+        scene.add(slat);
+      }
+    }
+
+    // Industrial Black-Framed Glass Partitions (Lounge & Server Zone)
+    function addGlassPartition(x, z, width, height, rotY = 0) {
+      const g = new THREE.Group();
+      const frameM = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.7 });
+      const glassM = new THREE.MeshPhysicalMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.14, roughness: 0.08, metalness: 0.1 });
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(width - 0.12, height - 0.12, 0.04), glassM);
+      glass.position.y = height / 2;
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.07, 0.08), frameM);
+      topBar.position.y = height;
+      const botBar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.08, 0.08), frameM);
+      botBar.position.y = 0.04;
+      g.add(glass, topBar, botBar);
+      for (const px of [-width / 2, 0, width / 2]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, height, 0.08), frameM);
+        post.position.set(px, height / 2, 0);
+        g.add(post);
+      }
+      g.position.set(x, 0, z);
+      g.rotation.y = rotY;
+      scene.add(g);
+    }
+    addGlassPartition(6.0, 2.2, 3.8, 2.5, Math.PI / 2);
+    addGlassPartition(-3.2, -3.5, 2.8, 2.4, 0);
+    addGlassPartition(3.2, -3.5, 2.8, 2.4, 0);
+
+    // Kanban / Whiteboard on left wall with Sticky Notes Texture
+    function createKanbanTexture() {
+      const c = document.createElement("canvas");
+      c.width = 512; c.height = 288;
+      const g = c.getContext("2d");
+      g.fillStyle = "#f8fafc";
+      g.fillRect(0, 0, 512, 288);
+      g.fillStyle = "#1e293b";
+      g.fillRect(0, 0, 512, 38);
+      g.fillStyle = "#f8fafc";
+      g.font = "bold 18px system-ui, sans-serif";
+      g.fillText("TH STUDIO — SPRINT KANBAN", 18, 25);
+      const cols = [
+        { title: "TODO", x: 16, notes: ["#fde047", "#bae6fd", "#fbcfe8"] },
+        { title: "DOING", x: 180, notes: ["#93c5fd", "#fde047"] },
+        { title: "DONE", x: 344, notes: ["#86efac", "#86efac", "#86efac"] },
+      ];
+      cols.forEach((col) => {
+        g.fillStyle = "#e2e8f0";
+        g.fillRect(col.x, 48, 152, 224);
+        g.fillStyle = "#334155";
+        g.font = "bold 14px system-ui, sans-serif";
+        g.fillText(col.title, col.x + 12, 70);
+        col.notes.forEach((bg, idx) => {
+          const ny = 84 + idx * 58;
+          g.fillStyle = bg;
+          g.fillRect(col.x + 12, ny, 128, 46);
+          g.fillStyle = "rgba(15,23,42,0.45)";
+          g.fillRect(col.x + 22, ny + 14, 88, 5);
+          g.fillRect(col.x + 22, ny + 26, 62, 5);
+        });
+      });
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const boardFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 1.72, 2.95),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 })
+    );
+    boardFrame.position.set(-10.82, 2.4, 1.8);
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 1.56, 2.8),
+      new THREE.MeshStandardMaterial({ map: createKanbanTexture(), roughness: 0.35 })
+    );
+    board.position.set(-10.76, 2.4, 1.8);
+    scene.add(boardFrame, board);
 
     // Full-Wall Floor-to-Ceiling Panoramic Command Center LED Board (Crisp Un-mipmapped 2048x1024)
     function createActivityWallBoard() {
@@ -591,6 +753,20 @@
     coffeeTable.position.set(7.2, 0.21, 2.2);
     coffeeTable.castShadow = true;
     scene.add(coffeeTable);
+
+    // Mini Coffee Bar & Water Dispenser in Lounge Corner
+    const coffeeBar = new THREE.Group();
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.92, 0.65), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55 }));
+    counter.position.y = 0.46;
+    counter.castShadow = true;
+    const machine = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.42, 0.32), new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.6, roughness: 0.3 }));
+    machine.position.set(-0.22, 1.13, 0);
+    const waterBottle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.36, 14), new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5, roughness: 0.1 }));
+    waterBottle.position.set(0.28, 1.1, 0);
+    coffeeBar.add(counter, machine, waterBottle);
+    coffeeBar.position.set(9.4, 0, 5.1);
+    coffeeBar.rotation.y = -Math.PI / 2;
+    scene.add(coffeeBar);
 
     // Potted office plants
     function addPlant(x, z) {
@@ -873,6 +1049,20 @@
       const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.14, 12), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
       mug.position.set(0.85, 0.99, 0.18);
       group.add(mug);
+
+      // Keyboard + Mousepad + Warm Desk Lamp
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.015, 0.34), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 }));
+      pad.position.set(-0.02, 0.928, 0.14);
+      const kbd = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.025, 0.18), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 }));
+      kbd.position.set(-0.08, 0.945, 0.14);
+      const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.04, 12), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6 }));
+      lampBase.position.set(-0.92, 0.94, -0.32);
+      const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.42, 8), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6 }));
+      lampStem.position.set(-0.92, 1.15, -0.32);
+      const lampShade = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.14, 12), new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 0.45 }));
+      lampShade.position.set(-0.86, 1.34, -0.26);
+      lampShade.rotation.z = -0.35;
+      group.add(pad, kbd, lampBase, lampStem, lampShade);
 
       // Soft floor indicator ring
       const ring = new THREE.Mesh(
@@ -1246,6 +1436,8 @@
         const dailyActivity = Array.isArray(o.dailyActivity) ? o.dailyActivity : [];
         document.getElementById('summaryActivity').textContent = dailyActivity.length;
         document.getElementById('summaryMemory').textContent = `${o.ramUsedPct ?? '—'}%`;
+        const upMin = Number.isFinite(o.uptimeSec) ? Math.floor(o.uptimeSec / 60) : null;
+        document.getElementById('summaryUptime').textContent = upMin === null ? '—' : (upMin >= 60 ? `${Math.floor(upMin / 60)}j` : `${upMin}m`);
         document.getElementById('summaryUpdated').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
         for (const key of ["ceo", "coder", "writer", "sentry"]) {
@@ -1479,12 +1671,68 @@
       controls.target.x = THREE.MathUtils.clamp(controls.target.x, -5.5, 5.5);
       controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.8, 3.2);
       controls.target.z = THREE.MathUtils.clamp(controls.target.z, -5.0, 5.2);
+      if (activeCamAnim) {
+        activeCamAnim.progress = Math.min(1, activeCamAnim.progress + 0.045);
+        const ease = activeCamAnim.progress * activeCamAnim.progress * (3 - 2 * activeCamAnim.progress);
+        camera.position.lerpVectors(activeCamAnim.fromPos, activeCamAnim.toPos, ease);
+        controls.target.lerpVectors(activeCamAnim.fromTarget, activeCamAnim.toTarget, ease);
+        if (activeCamAnim.progress >= 1) activeCamAnim = null;
+      }
       controls.update();
       camera.position.x = THREE.MathUtils.clamp(camera.position.x, -10.0, 10.0);
       camera.position.y = THREE.MathUtils.clamp(camera.position.y, 1.1, 6.95);
       camera.position.z = THREE.MathUtils.clamp(camera.position.z, -6.2, 10.05);
       renderer.render(scene, camera);
     }
+
+    const CAM_VIEWS = {
+      overview: { pos: [0, 6.2, 9.8], target: [0, 1.2, -0.2] },
+      owner: { pos: [0, 3.6, 8.6], target: [0, 1.3, 4.4] },
+      ceo: { pos: [0.4, 3.1, 2.8], target: [0, 1.2, -1.2] },
+      coder: { pos: [-2.4, 2.9, 4.6], target: [-4.8, 1.2, 1.2] },
+      writer: { pos: [2.4, 2.9, 4.6], target: [4.8, 1.2, 1.2] },
+      sentry: { pos: [0.6, 3.0, -1.4], target: [0, 1.2, -5.2] },
+    };
+    let activeCamAnim = null;
+    controls.addEventListener("start", () => { activeCamAnim = null; });
+    document.querySelectorAll("#camPresets .cam-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const view = CAM_VIEWS[btn.dataset.cam];
+        if (!view) return;
+        document.querySelectorAll("#camPresets .cam-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        activeCamAnim = {
+          progress: 0,
+          fromPos: camera.position.clone(),
+          toPos: new THREE.Vector3(...view.pos),
+          fromTarget: controls.target.clone(),
+          toTarget: new THREE.Vector3(...view.target),
+        };
+      });
+    });
+
+    const sidePanelEl = document.getElementById("sidePanel");
+    const btnToggleSidePanel = document.getElementById("btnToggleSidePanel");
+    if (btnToggleSidePanel && sidePanelEl) {
+      btnToggleSidePanel.addEventListener("click", () => {
+        const collapsed = sidePanelEl.classList.toggle("collapsed");
+        btnToggleSidePanel.textContent = collapsed ? "Tampilkan" : "Sembunyikan";
+      });
+    }
+    document.querySelectorAll(".panel-tab").forEach((tabBtn) => {
+      tabBtn.addEventListener("click", () => {
+        const mode = tabBtn.dataset.panelTab;
+        document.querySelectorAll(".panel-tab").forEach((b) => b.classList.toggle("active", b === tabBtn));
+        if (sidePanelEl?.classList.contains("collapsed")) {
+          sidePanelEl.classList.remove("collapsed");
+          if (btnToggleSidePanel) btnToggleSidePanel.textContent = "Sembunyikan";
+        }
+        document.querySelectorAll("#sidePanel .card[data-panel-group]").forEach((card) => {
+          const group = card.dataset.panelGroup;
+          card.style.display = (mode === "all" || group === "summary" || group === mode) ? "" : "none";
+        });
+      });
+    });
+
     animate();
 
     window.addEventListener("resize", () => {
