@@ -20,9 +20,14 @@ test('Pi login APIs require an admin session, reject cross-origin writes, and ne
       try {
         const denied = await fetch(base + '/api/pi-auth/status');
         assert.equal(denied.status, 401);
+        assert.equal((await fetch(base + '/api/pi-auth/codex-usage')).status, 401);
         const login = await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'test-pass' }) });
         assert.equal(login.status, 200);
         const cookie = login.headers.get('set-cookie').split(';')[0];
+        const quota = await fetch(base + '/api/pi-auth/codex-usage', { headers: { Cookie: cookie } });
+        assert.equal(quota.status, 200);
+        assert.equal(quota.headers.get('cache-control'), 'no-store');
+        assert.deepEqual(await quota.json(), { ok: true, state: 'not_connected' });
         const status = await fetch(base + '/api/pi-auth/status', { headers: { Cookie: cookie } });
         const data = await status.json();
         assert.equal(status.status, 200, JSON.stringify(data));

@@ -498,6 +498,9 @@ export function createWebServer() {
         if (pathname === '/api/pi-auth/status' && req.method === 'GET') {
           return sendJson(200, { ok: true, ...await service.status({ refresh: url.searchParams.get('refresh') === '1' }) });
         }
+        if (pathname === '/api/pi-auth/codex-usage' && req.method === 'GET') {
+          return sendJson(200, { ok: true, ...await service.codexUsage() });
+        }
         if (pathname === '/api/pi-auth/start' && req.method === 'POST') {
           const payload = JSON.parse(await readBody(req, 8192) || '{}');
           return sendJson(200, { ok: true, ...await service.start(payload.provider) });

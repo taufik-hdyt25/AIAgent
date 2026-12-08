@@ -1,5 +1,28 @@
 #piAuthSection [hidden] { display: none !important; }
 
+.codex-usage-windows:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem 1.5rem;
+}
+
+.codex-usage-windows dt {
+  font-weight: 600;
+}
+
+.codex-usage-windows dd {
+  margin-inline-start: 0;
+  color: var(--text-primary);
+}
+
+.codex-usage-windows small {
+  display: block;
+}
+
+#btnCodexUsageRefresh {
+  min-height: 44px;
+}
+
 /* Profil Provider Pi: pemisahan aktif vs belum login */
 .pi-provider-group {
   display: flex;
@@ -1409,7 +1432,8 @@ input:checked + .slider::before {
 /* Mobile dashboard layout: keep header actions and cards usable on narrow screens. */
 @media (max-width: 640px) {
   html, body { width: 100%; min-width: 0; }
-  body { padding-bottom: 2rem; }
+  html { scroll-padding-bottom: 12rem; }
+  body { padding-bottom: 12rem; }
   .app-layout { width: 100%; max-width: none; margin: 0; padding: 1rem .75rem 2rem; }
   .main-content, .tab-content, .tab-content-panel, .card, .metrics-grid, .quick-actions { width: 100%; max-width: none; min-width: 0; }
   .app-header { gap: 1rem; margin-bottom: 1.25rem; padding-bottom: 1rem; }

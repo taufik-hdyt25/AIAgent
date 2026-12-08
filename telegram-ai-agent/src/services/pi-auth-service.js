@@ -41,7 +41,7 @@ export async function getPiAuthService() {
   return sharedService;
 }
 
-export function createPiAuthService(runtime) {
+export function createPiAuthService(runtime, { fetchUsage = fetch } = {}) {
   let active = null;
 
   const publicFlow = (flow) => {
@@ -60,6 +60,39 @@ export function createPiAuthService(runtime) {
     !isLegacyGatewayProvider(p.id, p.baseUrl) && (p.auth?.oauth?.login || p.auth?.apiKey?.login));
 
   return {
+    async codexUsage() {
+      try {
+        const signal = AbortSignal.timeout(8000);
+        const provider = 'openai-codex';
+        const status = await runtime.checkAuth(provider, { signal });
+        if (status?.type !== 'oauth') return { state: 'not_connected' };
+        const resolved = await runtime.getAuth(provider, { signal });
+        const token = resolved?.auth?.apiKey;
+        const parts = typeof token === 'string' ? token.split('.') : [];
+        if (parts.length !== 3) return { state: 'unavailable' };
+        const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+        const accountId = claims?.['https://api.openai.com/auth']?.chatgpt_account_id;
+        if (typeof accountId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(accountId)) return { state: 'unavailable' };
+
+        const response = await fetchUsage('https://chatgpt.com/backend-api/wham/usage', {
+          headers: { Authorization: `Bearer ${token}`, 'chatgpt-account-id': accountId, Accept: 'application/json' },
+          redirect: 'error', signal,
+        });
+        if (!response.ok) return { state: 'unavailable' };
+        const { rate_limit: limits } = await response.json();
+        const readWindow = (seconds) => {
+          const window = [limits?.primary_window, limits?.secondary_window].find(w => w?.limit_window_seconds === seconds);
+          const used = window?.used_percent;
+          if (!Number.isFinite(used) || used < 0 || used > 100) return null;
+          const reset = Number.isFinite(window.reset_at) && window.reset_at > 0 ? new Date(window.reset_at * 1000) : null;
+          return { remainingPercent: 100 - used, resetsAt: reset && Number.isFinite(reset.getTime()) ? reset.toISOString() : null };
+        };
+        const windows = { fiveHour: readWindow(18000), weekly: readWindow(604800) };
+        return windows.fiveHour || windows.weekly ? { state: 'available', windows } : { state: 'unavailable' };
+      } catch {
+        return { state: 'unavailable' };
+      }
+    },
     async status({ refresh = false } = {}) {
       if (refresh && typeof runtime.registerProvider === 'function') {
         await registerExtensionProviders(runtime, { allowNetwork: true });

@@ -458,6 +458,23 @@ model-id-lain | Nama Model" style="width: 100%; margin-bottom: 8px; resize: vert
           </div>
         </section>
 
+        <section class="card" data-section="ai" aria-labelledby="codexUsageTitle">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" id="codexUsageTitle">Kuota OpenAI Codex</h2>
+              <p class="card-description">Sisa kuota akun ChatGPT yang terhubung ke Pi, bukan kuota per model.</p>
+            </div>
+          </div>
+          <div class="card-body codex-usage">
+            <p id="codexUsageStatus" class="form-help" role="status">Memuat kuota…</p>
+            <dl id="codexUsageWindows" class="codex-usage-windows" hidden>
+              <div><dt>5 jam</dt><dd id="codexUsageFiveHour"></dd></div>
+              <div><dt>Mingguan</dt><dd id="codexUsageWeekly"></dd></div>
+            </dl>
+            <button type="button" id="btnCodexUsageRefresh" class="btn btn-secondary">Perbarui kuota</button>
+          </div>
+        </section>
+
         <!-- SECTION: Full Automation (GitHub Issue & Server Deployment) -->
         <div class="card" data-section="automation">
           <div class="card-header">

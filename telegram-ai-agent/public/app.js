@@ -1134,6 +1134,52 @@ async function piAuthRequest(route, payload) {
   return data;
 }
 
+const btnCodexUsageRefresh = document.getElementById('btnCodexUsageRefresh');
+const codexResetFormat = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+const codexPercentFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+
+function renderCodexWindow(id, quota) {
+  const node = document.getElementById(id);
+  if (!quota) {
+    node.textContent = 'Kuota tidak tersedia.';
+    return;
+  }
+  const reset = document.createElement('small');
+  reset.textContent = quota.resetsAt ? `Reset ${codexResetFormat.format(new Date(quota.resetsAt))} WIB` : 'Waktu reset tidak tersedia.';
+  node.replaceChildren(`${codexPercentFormat.format(quota.remainingPercent)}% tersisa`, reset);
+}
+
+async function loadCodexUsage() {
+  if (!btnCodexUsageRefresh || btnCodexUsageRefresh.disabled) return;
+  const status = document.getElementById('codexUsageStatus');
+  const windows = document.getElementById('codexUsageWindows');
+  btnCodexUsageRefresh.disabled = true;
+  status.textContent = 'Memuat kuota…';
+  windows.hidden = true;
+  try {
+    const data = await piAuthRequest('codex-usage');
+    if (data.state === 'available') {
+      renderCodexWindow('codexUsageFiveHour', data.windows.fiveHour);
+      renderCodexWindow('codexUsageWeekly', data.windows.weekly);
+      windows.hidden = false;
+      status.textContent = 'Kuota diperbarui.';
+    } else {
+      status.textContent = data.state === 'not_connected'
+        ? 'Login ke OpenAI Codex di atas untuk melihat kuota akun.'
+        : 'Kuota tidak tersedia. Coba perbarui lagi.';
+    }
+  } catch {
+    status.textContent = 'Gagal memuat kuota. Coba perbarui lagi.';
+  } finally {
+    btnCodexUsageRefresh.disabled = false;
+  }
+}
+
+btnCodexUsageRefresh?.addEventListener('click', loadCodexUsage);
+loadCodexUsage();
+
 function renderPiFlow(flow) {
   if (!flow || !piAuthFlowBox) return;
   activePiFlowId = flow.id;
@@ -1159,7 +1205,10 @@ function renderPiFlow(flow) {
     piPollTimer = null;
     piAuthAnswer.value = '';
     loadPiAuthStatus();
-    if (flow.state === 'complete') loadPiProviders();
+    if (flow.state === 'complete') {
+      loadPiProviders();
+      loadCodexUsage();
+    }
   }
 }
 
