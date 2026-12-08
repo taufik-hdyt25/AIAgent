@@ -81,23 +81,12 @@ export async function checkForUpdates() {
     const { stdout: remoteOut } = await runHostGit("git rev-parse --short origin/main");
     const latestCommit = remoteOut.trim();
 
-    if (currentCommit === latestCommit) {
-      return {
-        hasUpdate: false,
-        currentCommit,
-        latestCommit,
-        changelog: "",
-        commitCount: 0,
-      };
-    }
-
-    // Ambil daftar commit baru
     const { stdout: logOut } = await runHostGit("git log HEAD..origin/main --oneline -n 10");
     const changelog = logOut.trim();
     const commitCount = changelog ? changelog.split("\n").length : 0;
 
     return {
-      hasUpdate: true,
+      hasUpdate: commitCount > 0,
       currentCommit,
       latestCommit,
       changelog,
@@ -187,17 +176,17 @@ export async function applyAutoUpdate(trigger = "polling", bot = null) {
   }
 
   console.log(`[Auto-Update] (${trigger}) Memulai pull pembaruan dari origin/main...`);
-
-  // 1. Git pull di host
   await runHostGit("git pull origin main");
 
-  // 2. Sync dependencies & bundle
-  await syncAndRebuildBundle();
-
-  // 3. Ambil commit baru
   const newCommit = await getCurrentCommit();
+  if (newCommit === "unknown") {
+    throw new Error("Tidak dapat membaca commit setelah git pull.");
+  }
+  if (newCommit === check.currentCommit) {
+    return { updated: false, reason: "Commit tidak berubah setelah git pull." };
+  }
 
-  // 4. Simpan pending update notification
+  await syncAndRebuildBundle();
   const pendingData = {
     chatId: null,
     broadcastAll: true,
@@ -329,6 +318,7 @@ export async function checkPendingUpdateNotification(bot) {
     const raw = await readFile(PENDING_UPDATE_FILE, "utf8");
     const data = JSON.parse(raw);
     await unlink(PENDING_UPDATE_FILE).catch(() => {});
+    if (data.broadcastAll && data.fromCommit === data.toCommit) return;
 
     const triggerLabel =
       data.trigger === "webhook"
