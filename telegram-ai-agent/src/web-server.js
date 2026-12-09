@@ -5,6 +5,7 @@ import { generateWeeklyContentBrief } from "./services/weekly-content-service.js
 import { checkPlayConsoleStatus } from "./services/play-console-watcher-service.js";
 import { runDailyBackup } from "./services/daily-backup-service.js";
 import { runThBlogAutoPost } from "./services/th-blog-autopost-service.js";
+import { runIgPromoPipeline, getPromoMediaDir } from "./services/ig-promo-service.js";
 import { getProjectActivity, saveProjectReport, scheduleProjectReportCleanup, subscribeProjectReports } from "./services/project-report-service.js";
 import http from "node:http";
 import crypto from "node:crypto";
@@ -427,7 +428,7 @@ export function createWebServer() {
     const authPass = process.env.WEB_AUTH_PASS || "";
     const authUser = process.env.WEB_AUTH_USER || "admin";
     const isPublicAsset = /\.(?:css|js|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|map)$/i.test(pathname);
-    const authExempt = pathname === "/login.html" || isPublicAsset || pathname === "/api/auth/login" || pathname === "/api/auth/logout" || pathname === "/webhook/update" || pathname === "/api/ai-generate/health" || pathname === "/api/ai-generate" || pathname === "/api/ai" || pathname === "/api/office/projects/report";
+    const authExempt = pathname === "/login.html" || isPublicAsset || pathname.startsWith("/promo-media/") || pathname === "/api/auth/login" || pathname === "/api/auth/logout" || pathname === "/webhook/update" || pathname === "/api/ai-generate/health" || pathname === "/api/ai-generate" || pathname === "/api/ai" || pathname === "/api/office/projects/report";
 
     if (pathname === "/api/auth/login" && req.method === "POST") {
       const clientIp = getClientIp(req);
@@ -668,6 +669,22 @@ export function createWebServer() {
         console.error("[image-generation]", err);
         return sendJson(502, { ok: false, error: { code: "IMAGE_GENERATION_FAILED", message: err.message || "Tidak dapat menjalankan model image generation" } });
       }
+    }
+
+    // Serve generated promo images publicly for Meta/Instagram Graph API fetch.
+    if (pathname.startsWith("/promo-media/") && req.method === "GET") {
+      const filename = path.basename(pathname.slice("/promo-media/".length));
+      if (!/^[a-zA-Z0-9._-]+\.(png|jpe?g|webp)$/i.test(filename) || filename !== pathname.slice("/promo-media/".length)) {
+        return sendError(404, "File tidak ditemukan.");
+      }
+      try {
+        const filePath = path.join(getPromoMediaDir(), filename);
+        const content = await readFile(filePath);
+        const ext = path.extname(filePath).toLowerCase();
+        res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "image/png", "Cache-Control": "public, max-age=86400" });
+        res.end(content);
+      } catch { return sendError(404, "File tidak ditemukan."); }
+      return;
     }
 
     // Serve generated images saved outside public/.
@@ -993,6 +1010,21 @@ export function createWebServer() {
         return sendJson(200, { ok: true, ...result });
       } catch (err) {
         return sendJson(500, { ok: false, error: err?.message || "Pipeline gagal" });
+      }
+    }
+
+    if (pathname === "/api/office/ig-promo" && req.method === "POST") {
+      try {
+        const body = await readBody(req);
+        const payload = JSON.parse(body || "{}");
+        const result = await runIgPromoPipeline({
+          appId: String(payload.appId || "").trim(),
+          skipPublish: Boolean(payload.skipPublish),
+          bot: null,
+        });
+        return sendJson(200, result);
+      } catch (err) {
+        return sendJson(500, { ok: false, error: err?.message || "IG Promo gagal" });
       }
     }
 

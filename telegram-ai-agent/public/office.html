@@ -201,6 +201,7 @@
       <span class="chip" id="chipRouter">Router: Auto</span>
     </div>
     <div class="topbar-actions" style="display:flex; gap:8px;">
+      <button type="button" id="btnIgPromo" class="btn-link" title="Generate & Post Promo IG @thofficial.id">📸 Promo IG</button>
       <button type="button" id="btnSound" class="btn-link">🔊 Sound: ON</button>
       <a href="/chat.html" class="btn-link">💬 Chat</a>
       <a href="/index.html" class="btn-link">⚙️ Web Settings</a>
@@ -708,7 +709,7 @@
           ['Agent Coder', meta.agents?.coder?.model || 'gpt-5.6-luna', '#60a5fa'],
           ['Agent Writer', meta.agents?.writer?.model || 'gpt-5.6-luna', '#f472b6'],
           ["Server Sentry", "Monitor 5m + Auto-Diagnose", "#34d399"],
-          ["TH Blog & Promo", "Blog 15m • Release 10m", "#facc15"],
+          ["TH Blog & Promo", "Blog 15m • IG Promo 10:00", "#facc15"],
           ["Briefing & Backup", "08:00 WIB • Backup 02:00", "#a78bfa"],
         ];
 
@@ -1501,6 +1502,35 @@
     const replyDrawer = document.getElementById("replyDrawer");
     const replyMeta = document.getElementById("replyMeta");
     const replyText = document.getElementById("replyText");
+
+    const btnIgPromo = document.getElementById("btnIgPromo");
+    if (btnIgPromo) {
+      btnIgPromo.addEventListener("click", async () => {
+        btnIgPromo.disabled = true;
+        const prev = btnIgPromo.textContent;
+        btnIgPromo.textContent = "⏳ Generating...";
+        try {
+          const res = await fetch("/api/office/ig-promo", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({}),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || "IG Promo gagal");
+          replyMeta.textContent = `📸 IG Promo (${data.appName} · ${data.angle})`;
+          replyText.textContent = `Status IG: ${data.ig?.published ? `Terbit (${data.ig.igMediaId})` : (data.ig?.reason || data.ig?.status)}\nGambar: ${data.imageUrl}\n\n${data.caption}`;
+          replyDrawer.classList.add("open");
+          pollOfficeState();
+        } catch (err) {
+          replyMeta.textContent = "📸 IG Promo Gagal";
+          replyText.textContent = err?.message || "Gagal membuat promo IG";
+          replyDrawer.classList.add("open");
+        } finally {
+          btnIgPromo.disabled = false;
+          btnIgPromo.textContent = prev;
+        }
+      });
+    }
 
     cmdForm.addEventListener("submit", async (e) => {
       e.preventDefault();
