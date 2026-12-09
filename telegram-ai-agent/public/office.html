@@ -654,42 +654,56 @@
         ctx.font = "bold 46px system-ui, sans-serif";
         ctx.fillText("TH STUDIO — LIVE COMMAND CENTER", 90, 79);
 
-        const statsText = `RAM ${meta.ramUsedPct ?? "-"}%  |  LOAD ${meta.loadAvg ?? "-"}  |  UP ${meta.uptimeSec ? Math.floor(meta.uptimeSec / 60) + "m" : "-"}`;
+        const daily = Array.isArray(meta.dailyActivity) ? meta.dailyActivity : [];
+        const statsText = `AKTIVITAS ${daily.length}  |  RAM ${meta.ramUsedPct ?? "-"}%  |  UP ${meta.uptimeSec ? Math.floor(meta.uptimeSec / 60) + "m" : "-"}`;
         ctx.fillStyle = "#e2e8f0";
-        ctx.font = "bold 32px monospace";
+        ctx.font = "bold 30px monospace";
         ctx.textAlign = "right";
         ctx.fillText(statsText, W - 44, 75);
         ctx.textAlign = "left";
 
-        // Left Panel: 5 Large High-Contrast Activity Rows
-        const rows = Array.isArray(events) && events.length
-          ? events.slice(0, 5)
-          : [{ role: "ceo", text: "Menunggu aktivitas agent..." }];
+        // Left Panel: Live Events + Aktivitas Project Hari Ini (5 Large High-Contrast Rows)
+        const liveRows = (Array.isArray(events) ? events : []).slice(0, daily.length ? 2 : 5).map((ev) => ({
+          badge: (ev.role || "ceo").toUpperCase(),
+          accent: ev.type === "done" ? "#34d399" : (roleColor[ev.role] || "#38bdf8"),
+          text: String(ev.text || "")
+        }));
+        const projectRows = daily.slice(0, Math.max(0, 5 - liveRows.length)).map((item) => {
+          const timeStr = item.occurredAt ? new Date(item.occurredAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+          const label = String(item.projectName || item.projectId || "PROJECT").toUpperCase();
+          return {
+            badge: timeStr ? `${label} · ${timeStr}` : label,
+            accent: item.status === "failed" ? "#f87171" : (item.status === "success" ? "#34d399" : "#38bdf8"),
+            text: String(item.title || item.summary || "")
+          };
+        });
+        const combined = [...liveRows, ...projectRows];
+        const rows = combined.length
+          ? combined.slice(0, 5)
+          : [{ badge: "CEO", accent: "#38bdf8", text: "Menunggu aktivitas agent & project..." }];
 
-        rows.forEach((ev, idx) => {
+        rows.forEach((row, idx) => {
           const y = 160 + idx * 166;
           ctx.fillStyle = idx === 0 ? "rgba(56, 189, 248, 0.24)" : "rgba(22, 33, 54, 0.88)";
           ctx.fillRect(40, y, 1300, 142);
 
-          const accent = ev.type === "done" ? "#34d399" : (roleColor[ev.role] || "#38bdf8");
-          ctx.fillStyle = accent;
+          ctx.fillStyle = row.accent;
           ctx.fillRect(40, y, 16, 142);
 
-          const badge = (ev.role || "ceo").toUpperCase();
-          ctx.fillStyle = accent;
-          ctx.font = "bold 34px monospace";
-          ctx.fillText(badge, 76, y + 52);
+          ctx.fillStyle = row.accent;
+          ctx.font = "bold 30px monospace";
+          ctx.fillText(row.badge.slice(0, 28), 76, y + 50);
 
           ctx.fillStyle = "#ffffff";
-          ctx.font = "bold 38px system-ui, sans-serif";
-          const raw = String(ev.text || "");
-          const line1 = raw.slice(0, 48);
-          const line2 = raw.length > 48 ? raw.slice(48, 96) : "";
+          ctx.font = "bold 36px system-ui, sans-serif";
+          const raw = row.text;
+          const line1 = raw.slice(0, 52);
+          const line2 = raw.length > 52 ? raw.slice(52, 102) : "";
           ctx.fillText(line1, 76, y + 104);
           if (line2) {
             ctx.fillStyle = "#cbd5e1";
-            ctx.font = "600 30px system-ui, sans-serif";
-            ctx.fillText(line2, 240, y + 52);
+            ctx.font = "600 26px system-ui, sans-serif";
+            ctx.fillText(line2, 640, y + 50);
           }
         });
 
