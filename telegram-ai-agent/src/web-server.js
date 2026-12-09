@@ -672,7 +672,7 @@ export function createWebServer() {
     }
 
     // Serve generated promo images publicly for Meta/Instagram Graph API fetch.
-    if (pathname.startsWith("/promo-media/") && req.method === "GET") {
+    if (pathname.startsWith("/promo-media/") && (req.method === "GET" || req.method === "HEAD")) {
       const filename = path.basename(pathname.slice("/promo-media/".length));
       if (!/^[a-zA-Z0-9._-]+\.(png|jpe?g|webp)$/i.test(filename) || filename !== pathname.slice("/promo-media/".length)) {
         return sendError(404, "File tidak ditemukan.");
@@ -681,8 +681,12 @@ export function createWebServer() {
         const filePath = path.join(getPromoMediaDir(), filename);
         const content = await readFile(filePath);
         const ext = path.extname(filePath).toLowerCase();
-        res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "image/png", "Cache-Control": "public, max-age=86400" });
-        res.end(content);
+        res.writeHead(200, {
+          "Content-Type": MIME_TYPES[ext] || "image/jpeg",
+          "Content-Length": content.length,
+          "Cache-Control": "public, max-age=86400",
+        });
+        res.end(req.method === "HEAD" ? undefined : content);
       } catch { return sendError(404, "File tidak ditemukan."); }
       return;
     }

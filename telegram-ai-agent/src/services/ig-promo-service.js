@@ -209,7 +209,8 @@ async function generateCloudflareImage({ imagePrompt, appId }) {
     imageBuffer = Buffer.from(await res.arrayBuffer());
   }
 
-  const filename = `${appId}-${Date.now()}.png`;
+  const isPng = imageBuffer[0] === 0x89 && imageBuffer[1] === 0x50;
+  const filename = `${appId}-${Date.now()}.${isPng ? "png" : "jpg"}`;
   const filePath = path.join(getPromoMediaDir(), filename);
   fs.writeFileSync(filePath, imageBuffer);
 
