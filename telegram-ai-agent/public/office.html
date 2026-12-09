@@ -1114,6 +1114,7 @@
         elbow.add(forearm, cuff, hand, thumb);
 
         arm.add(shoulder, upper, elbow);
+        arm.userData.elbow = elbow;
         arm.rotation.x = 0.2;
         return arm;
       }
@@ -1816,22 +1817,34 @@
         const standLift = standMix * 0.16 + (isWalking ? Math.abs(Math.sin(walkPhase)) * 0.03 : 0);
         charGroup.position.y += ((baseY + standLift) - charGroup.position.y) * 0.18;
 
-        // Arms: celebrating / delegating / walking swing / typing
+        // Arms & Elbows: bend forward when typing/seated, straighten naturally at sides when walking
+        const lElbow = leftArm.userData?.elbow;
+        const rElbow = rightArm.userData?.elbow;
         if (isCelebrating) {
           leftArm.rotation.x += (-2.2 - leftArm.rotation.x) * 0.18;
           rightArm.rotation.x += (-2.2 - rightArm.rotation.x) * 0.18;
+          if (lElbow) lElbow.rotation.x += (0.25 - lElbow.rotation.x) * 0.18;
+          if (rElbow) rElbow.rotation.x += (0.25 - rElbow.rotation.x) * 0.18;
         } else if (isDelegating) {
-          rightArm.rotation.x += (-1.15 - rightArm.rotation.x) * 0.2;
-          leftArm.rotation.x += (0.15 - leftArm.rotation.x) * 0.2;
+          rightArm.rotation.x += (1.15 - rightArm.rotation.x) * 0.2;
+          leftArm.rotation.x += (-0.1 - leftArm.rotation.x) * 0.2;
+          if (lElbow) lElbow.rotation.x += (0.25 - lElbow.rotation.x) * 0.18;
+          if (rElbow) rElbow.rotation.x += (0.25 - rElbow.rotation.x) * 0.18;
         } else if (isWalking) {
-          const swing = Math.sin(walkPhase) * 0.42;
-          leftArm.rotation.x += ((0.05 - swing) - leftArm.rotation.x) * 0.2;
-          rightArm.rotation.x += ((0.05 + swing) - rightArm.rotation.x) * 0.2;
+          const swing = Math.sin(walkPhase) * 0.45;
+          leftArm.rotation.x += ((-0.15 - swing) - leftArm.rotation.x) * 0.2;
+          rightArm.rotation.x += ((-0.15 + swing) - rightArm.rotation.x) * 0.2;
+          if (lElbow) lElbow.rotation.x += ((0.14 + Math.max(0, -swing * 0.25)) - lElbow.rotation.x) * 0.2;
+          if (rElbow) rElbow.rotation.x += ((0.14 + Math.max(0, swing * 0.25)) - rElbow.rotation.x) * 0.2;
         } else {
           const armAmp = 0.04 + intensity * 0.2;
           const armFreq = 2.2 + intensity * 11.0;
-          leftArm.rotation.x += ((0.22 + Math.sin(t * armFreq + phaseOffset) * armAmp) - leftArm.rotation.x) * 0.2;
-          rightArm.rotation.x += ((0.22 + Math.cos(t * armFreq + phaseOffset) * armAmp) - rightArm.rotation.x) * 0.2;
+          const sitElbow = (1 - standMix) * (Math.PI / 2.6) + standMix * 0.18;
+          const sitShoulder = (1 - standMix) * 0.22 + standMix * -0.14;
+          leftArm.rotation.x += ((sitShoulder + Math.sin(t * armFreq + phaseOffset) * armAmp) - leftArm.rotation.x) * 0.2;
+          rightArm.rotation.x += ((sitShoulder + Math.cos(t * armFreq + phaseOffset) * armAmp) - rightArm.rotation.x) * 0.2;
+          if (lElbow) lElbow.rotation.x += (sitElbow - lElbow.rotation.x) * 0.18;
+          if (rElbow) rElbow.rotation.x += (sitElbow - rElbow.rotation.x) * 0.18;
         }
       };
 
