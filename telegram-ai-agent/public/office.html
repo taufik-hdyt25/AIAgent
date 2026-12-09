@@ -901,19 +901,30 @@
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.06, 16), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5 }));
       base.position.set(0, 0.04, 0.06);
       chair.add(seat, back, stem, base);
-      charGroup.add(chair);
 
-      // Seated Legs
+      // Articulated Legs (pivot at hip & knee so character can sit, stand, and walk)
+      const legs = [];
       for (const lx of [-0.12, 0.12]) {
-        const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.28, 6, 12), pantsMat);
-        thigh.rotation.x = Math.PI / 2;
-        thigh.position.set(lx, 0.58, -0.1);
-        const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.34, 6, 12), pantsMat);
-        shin.position.set(lx, 0.3, -0.26);
+        const hip = new THREE.Group();
+        hip.position.set(lx, 0.58, 0.04);
+        const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.26, 6, 12), pantsMat);
+        thigh.position.set(0, -0.15, 0);
+        hip.add(thigh);
+
+        const knee = new THREE.Group();
+        knee.position.set(0, -0.3, 0);
+        const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.3, 6, 12), pantsMat);
+        shin.position.set(0, -0.16, 0);
         const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 }));
         shoe.scale.set(0.9, 0.55, 1.4);
-        shoe.position.set(lx, 0.06, -0.3);
-        charGroup.add(thigh, shin, shoe);
+        shoe.position.set(0, -0.34, -0.04);
+        knee.add(shin, shoe);
+        hip.add(knee);
+
+        hip.rotation.x = Math.PI / 2;
+        knee.rotation.x = -Math.PI / 2;
+        charGroup.add(hip);
+        legs.push({ hip, knee });
       }
 
       // Smooth Torso + Shoulders + Neck
@@ -952,10 +963,12 @@
       hair.position.set(0, 0.02, 0.01);
       headGroup.add(hair);
 
+      const eyes = [];
       for (const ex of [-0.068, 0.068]) {
         const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 10), new THREE.MeshBasicMaterial({ color: 0x0f172a }));
         eye.position.set(ex, 0.01, -0.175);
         headGroup.add(eye);
+        eyes.push(eye);
       }
 
       if (hasGlasses) {
@@ -995,7 +1008,7 @@
       const rightArm = makeArm(1);
       charGroup.add(leftArm, rightArm);
 
-      return { charGroup, torso, head: headGroup, leftArm, rightArm };
+      return { charGroup, chair, torso, head: headGroup, leftArm, rightArm, legs, eyes };
     }
 
     function createAgentStation({ id, shortName, roleTitle, colorHex, pos, modelLabel }) {
@@ -1064,14 +1077,15 @@
       ring.position.y = 0.025;
       group.add(ring);
 
-      const { charGroup, torso, head, leftArm, rightArm } = buildHumanCharacter({
+      const { charGroup, chair, torso, head, leftArm, rightArm, legs, eyes } = buildHumanCharacter({
         colorHex,
         skinHex: id === "writer" ? 0xf5cba7 : 0xf1c27d,
         hairHex: id === "writer" ? 0x3b2f2f : (id === "ceo" ? 0x0f172a : 0x1e293b),
         hasGlasses: id === "coder" || id === "ceo",
       });
+      chair.position.set(0, 0, 0.58);
       charGroup.position.set(0, 0, 0.58);
-      group.add(charGroup);
+      group.add(chair, charGroup);
       scene.add(group);
 
       desk.userData.agentId = id;
@@ -1088,12 +1102,30 @@
       el.addEventListener("click", () => selectAgent(id));
       labelsRoot.appendChild(el);
 
+      const wanderWaypoints = {
+        ceo: [new THREE.Vector3(-1.8, 0, 1.4), new THREE.Vector3(1.8, 0, 1.4), new THREE.Vector3(0, 0, 1.6)],
+        coder: [new THREE.Vector3(1.8, 0, 0.2), new THREE.Vector3(1.4, 0, 1.4)],
+        writer: [new THREE.Vector3(-1.8, 0, 0.2), new THREE.Vector3(1.8, 0, 0.8)],
+        sentry: [new THREE.Vector3(2.4, 0, 0.9), new THREE.Vector3(-2.0, 0, 1.0)],
+      }[id] || [new THREE.Vector3(0.8, 0, 1.2)];
+      const phaseOffset = { ceo: 0.4, coder: 1.9, writer: 3.4, sentry: 5.1 }[id] || 0;
+
       agents[id] = {
-        id, shortName, roleTitle, colorHex, modelLabel, group, charGroup, head, leftArm, rightArm, ring, monitor,
-        el, state: "idle", anchor: new THREE.Vector3(pos[0], 2.28, pos[2] + 0.32),
+        id, shortName, roleTitle, colorHex, modelLabel, group, charGroup, chair, torso, head, leftArm, rightArm, legs, eyes, ring, monitor,
+        el, state: "idle", anchor: new THREE.Vector3(pos[0], 2.28, pos[2] + 0.58),
         posVec: new THREE.Vector3(pos[0], 1.45, pos[2]),
         lastTask: "Standby",
-        animIntensity: 0
+        animIntensity: 0,
+        wander: {
+          mode: "seated",
+          standMix: 0,
+          nextSwitchAt: performance.now() + 3500 + phaseOffset * 2600,
+          home: new THREE.Vector3(0, 0, 0.58),
+          target: new THREE.Vector3(0, 0, 0.58),
+          waypoints: wanderWaypoints,
+          wpIdx: 0,
+          phaseOffset,
+        },
       };
     }
 
@@ -1168,16 +1200,17 @@
       screenUpdaters.push({ draw: scr.draw, getWorking: () => true });
     }
 
-    const { charGroup: ownerChar, torso: ownerSuit, head: ownerHead, leftArm: ownerLeftArm, rightArm: ownerRightArm } = buildHumanCharacter({
+    const { charGroup: ownerChar, chair: ownerChair, torso: ownerSuit, head: ownerHead, leftArm: ownerLeftArm, rightArm: ownerRightArm, legs: ownerLegs, eyes: ownerEyes } = buildHumanCharacter({
       colorHex: 0x0f172a,
       skinHex: 0xf1c27d,
       hairHex: 0x111827,
       isOwner: true,
       hasGlasses: false,
     });
+    ownerChair.position.set(0, 0.22, 0.52);
     ownerChar.position.set(0, 0.22, 0.52);
 
-    ownerVip.add(ownerChar);
+    ownerVip.add(ownerChair, ownerChar);
     scene.add(ownerVip);
 
     vipDesk.userData.agentId = "owner";
@@ -1602,54 +1635,207 @@
         led.material.color.setHex(Math.sin(t * 3.5 + idx * 1.1) > 0 ? 0x34d399 : 0x065f46);
       });
 
-      // Smooth interpolation for character animations & glow
+      const nowMs = performance.now();
+      const applyLifelikeLimbs = (charGroup, torso, head, leftArm, rightArm, legs, eyes, opts) => {
+        const { standMix, isWalking, walkPhase, intensity, isCelebrating, isDelegating, phaseOffset = 0, baseY = 0 } = opts;
+
+        // Breathing & torso lean
+        const breath = Math.sin(t * 2.1 + phaseOffset) * 0.014;
+        torso.scale.set(1.12, 1 + breath, 0.72);
+        torso.rotation.x = isWalking ? 0.06 : (intensity > 0.3 && standMix < 0.2 ? 0.08 : 0);
+
+        // Eye blink every ~4.2s
+        const blinkCycle = (t + phaseOffset * 1.3) % 4.2;
+        const eyeScaleY = blinkCycle > 4.06 ? 0.12 : 1;
+        if (Array.isArray(eyes)) {
+          for (const eye of eyes) eye.scale.y = eyeScaleY;
+        }
+
+        // Head look & bob
+        const bobAmp = isWalking ? 0.028 : (0.012 + intensity * 0.016);
+        const bobFreq = isWalking ? 11.0 : (2.0 + intensity * 6.5);
+        head.position.y = 1.54 + (isCelebrating ? Math.abs(Math.sin(t * 7)) * 0.04 : Math.sin(t * bobFreq + phaseOffset) * bobAmp);
+        if (!isWalking) {
+          head.rotation.y += (Math.sin(t * 0.75 + phaseOffset) * 0.28 - head.rotation.y) * 0.06;
+          head.rotation.z += (Math.sin(t * 0.55 + phaseOffset) * 0.06 - head.rotation.z) * 0.06;
+        } else {
+          head.rotation.y += (Math.sin(t * 1.6 + phaseOffset) * 0.1 - head.rotation.y) * 0.1;
+          head.rotation.z += (0 - head.rotation.z) * 0.1;
+        }
+
+        // Articulated legs: blend between seated (0) and standing/walking (1)
+        if (Array.isArray(legs)) {
+          legs.forEach((leg, idx) => {
+            const sideSign = idx === 0 ? 1 : -1;
+            const stride = isWalking ? Math.sin(walkPhase) * 0.42 * sideSign : 0;
+            const kneeBend = isWalking ? Math.max(0, -Math.sin(walkPhase) * sideSign * 0.45) : 0;
+            const targetHipX = (1 - standMix) * (Math.PI / 2) + standMix * stride;
+            const targetKneeX = (1 - standMix) * (-Math.PI / 2) + standMix * kneeBend;
+            leg.hip.rotation.x += (targetHipX - leg.hip.rotation.x) * 0.18;
+            leg.knee.rotation.x += (targetKneeX - leg.knee.rotation.x) * 0.18;
+          });
+        }
+
+        // Lift pelvis slightly when standing so feet rest cleanly on floor
+        const standLift = standMix * 0.16 + (isWalking ? Math.abs(Math.sin(walkPhase)) * 0.03 : 0);
+        charGroup.position.y += ((baseY + standLift) - charGroup.position.y) * 0.18;
+
+        // Arms: celebrating / delegating / walking swing / typing
+        if (isCelebrating) {
+          leftArm.rotation.x += (-2.2 - leftArm.rotation.x) * 0.18;
+          rightArm.rotation.x += (-2.2 - rightArm.rotation.x) * 0.18;
+        } else if (isDelegating) {
+          rightArm.rotation.x += (-1.15 - rightArm.rotation.x) * 0.2;
+          leftArm.rotation.x += (0.15 - leftArm.rotation.x) * 0.2;
+        } else if (isWalking) {
+          const swing = Math.sin(walkPhase) * 0.42;
+          leftArm.rotation.x += ((0.05 - swing) - leftArm.rotation.x) * 0.2;
+          rightArm.rotation.x += ((0.05 + swing) - rightArm.rotation.x) * 0.2;
+        } else {
+          const armAmp = 0.04 + intensity * 0.2;
+          const armFreq = 2.2 + intensity * 11.0;
+          leftArm.rotation.x += ((0.22 + Math.sin(t * armFreq + phaseOffset) * armAmp) - leftArm.rotation.x) * 0.2;
+          rightArm.rotation.x += ((0.22 + Math.cos(t * armFreq + phaseOffset) * armAmp) - rightArm.rotation.x) * 0.2;
+        }
+      };
+
+      // Smooth interpolation for character animations, autonomous walking & glow
       for (const a of Object.values(agents)) {
         const targetIntensity = a.state === "working" ? 1 : (a.state === "active" ? 0.35 : 0);
         a.animIntensity += (targetIntensity - a.animIntensity) * 0.08;
 
-        const bobAmp = 0.012 + a.animIntensity * 0.018;
-        const bobFreq = 2.0 + a.animIntensity * 7.5;
-        a.head.position.y = 1.54 + Math.sin(t * bobFreq) * bobAmp;
-
-        const nowMs = performance.now();
         const isCelebrating = (a.celebratingUntil || 0) > nowMs;
         const isDelegating = (a.delegatingUntil || 0) > nowMs;
-        const targetStandY = isDelegating ? 0.18 : 0;
-        a.charGroup.position.y += (targetStandY - a.charGroup.position.y) * 0.16;
+        const w = a.wander;
+        const busyAtDesk = a.state === "working" || isCelebrating || isDelegating;
 
-        if (isCelebrating) {
-          a.leftArm.rotation.x += (-2.2 - a.leftArm.rotation.x) * 0.18;
-          a.rightArm.rotation.x += (-2.2 - a.rightArm.rotation.x) * 0.18;
-          a.head.position.y = 1.54 + Math.abs(Math.sin(t * 7)) * 0.04;
-        } else if (isDelegating) {
-          a.rightArm.rotation.x += (-1.15 - a.rightArm.rotation.x) * 0.2;
-          a.leftArm.rotation.x += (0.15 - a.leftArm.rotation.x) * 0.2;
+        if (busyAtDesk && (w.mode === "walking_out" || w.mode === "at_spot")) {
+          w.mode = "walking_back";
+        } else if (!busyAtDesk && nowMs >= w.nextSwitchAt) {
+          if (w.mode === "seated") {
+            w.target.copy(w.waypoints[w.wpIdx % w.waypoints.length]);
+            w.wpIdx += 1;
+            w.mode = "walking_out";
+          } else if (w.mode === "at_spot") {
+            w.mode = "walking_back";
+          }
+        }
+
+        let isWalking = false;
+        let desiredRotY = typeof a.lookTargetY === "number" ? a.lookTargetY : 0;
+
+        if (w.mode === "walking_out" || w.mode === "walking_back") {
+          const dest = w.mode === "walking_out" ? w.target : w.home;
+          const dx = dest.x - a.charGroup.position.x;
+          const dz = dest.z - a.charGroup.position.z;
+          const dist = Math.hypot(dx, dz);
+          w.standMix += (1 - w.standMix) * 0.14;
+          if (dist > 0.08) {
+            isWalking = true;
+            const speed = Math.min(0.028, dist);
+            a.charGroup.position.x += (dx / dist) * speed;
+            a.charGroup.position.z += (dz / dist) * speed;
+            desiredRotY = Math.atan2(-dx, -dz);
+          } else {
+            a.charGroup.position.x = dest.x;
+            a.charGroup.position.z = dest.z;
+            if (w.mode === "walking_out") {
+              w.mode = "at_spot";
+              w.nextSwitchAt = nowMs + 3200 + Math.random() * 2800;
+            } else {
+              w.mode = "seated";
+              w.nextSwitchAt = nowMs + 9000 + Math.random() * 9000;
+            }
+          }
+        } else if (w.mode === "at_spot") {
+          w.standMix += (1 - w.standMix) * 0.14;
+          desiredRotY = Math.sin(t * 0.6 + w.phaseOffset) * 0.5;
         } else {
-          const armAmp = 0.03 + a.animIntensity * 0.2;
-          const armFreq = 2.0 + a.animIntensity * 11.0;
-          a.leftArm.rotation.x += ((0.2 + Math.sin(t * armFreq) * armAmp) - a.leftArm.rotation.x) * 0.2;
-          a.rightArm.rotation.x += ((0.2 + Math.cos(t * armFreq) * armAmp) - a.rightArm.rotation.x) * 0.2;
+          const targetStand = isDelegating ? 1 : 0;
+          w.standMix += (targetStand - w.standMix) * 0.14;
         }
 
-        if (typeof a.lookTargetY === "number") {
-          a.charGroup.rotation.y += (a.lookTargetY - a.charGroup.rotation.y) * 0.12;
-        }
+        // Shortest-angle rotation interpolation
+        let dRot = desiredRotY - a.charGroup.rotation.y;
+        while (dRot > Math.PI) dRot -= Math.PI * 2;
+        while (dRot < -Math.PI) dRot += Math.PI * 2;
+        a.charGroup.rotation.y += dRot * 0.1;
+
+        applyLifelikeLimbs(a.charGroup, a.torso, a.head, a.leftArm, a.rightArm, a.legs, a.eyes, {
+          standMix: w.standMix,
+          isWalking,
+          walkPhase: t * 7.5 + w.phaseOffset,
+          intensity: a.animIntensity,
+          isCelebrating,
+          isDelegating,
+          phaseOffset: w.phaseOffset,
+          baseY: 0,
+        });
+
+        a.anchor.set(
+          a.group.position.x + a.charGroup.position.x,
+          a.charGroup.position.y + 2.28,
+          a.group.position.z + a.charGroup.position.z
+        );
         a.ring.material.opacity = 0.24 + a.animIntensity * 0.55;
         a.monitor.material.emissiveIntensity = 0.32 + a.animIntensity * 0.52;
         projectToScreen(a.anchor, a.el);
       }
 
-      const ownerDelegating = ownerAnim.delegatingUntil > performance.now();
-      ownerChar.position.y += ((ownerDelegating ? 0.22 : 0) - ownerChar.position.y) * 0.16;
-      ownerHead.position.y = 1.54 + Math.sin(t * 2.0) * 0.012;
-      if (ownerDelegating) {
-        ownerRightArm.rotation.x += (-1.2 - ownerRightArm.rotation.x) * 0.22;
-        ownerLeftArm.rotation.x += (0.15 - ownerLeftArm.rotation.x) * 0.2;
-      } else {
-        ownerLeftArm.rotation.x += ((0.2 + Math.sin(t * 2.2) * 0.03) - ownerLeftArm.rotation.x) * 0.18;
-        ownerRightArm.rotation.x += ((0.2 + Math.cos(t * 2.2) * 0.03) - ownerRightArm.rotation.x) * 0.18;
+      // Owner VIP lifelike animation + occasional VIP stroll
+      const ownerDelegating = ownerAnim.delegatingUntil > nowMs;
+      if (!window.__ownerWander) {
+        window.__ownerWander = { mode: "seated", standMix: 0, nextSwitchAt: nowMs + 7000, wpIdx: 0 };
       }
-      projectToScreen(new THREE.Vector3(0, 2.55, 4.55), ownerLabel);
+      const ow = window.__ownerWander;
+      if (ownerDelegating && (ow.mode === "walking_out" || ow.mode === "at_spot")) ow.mode = "walking_back";
+      else if (!ownerDelegating && nowMs >= ow.nextSwitchAt) {
+        if (ow.mode === "seated") { ow.mode = "walking_out"; ow.wpIdx += 1; }
+        else if (ow.mode === "at_spot") ow.mode = "walking_back";
+      }
+      const owDestX = ow.mode === "walking_out" ? (ow.wpIdx % 2 === 0 ? -1.1 : 1.1) : 0;
+      const owDestZ = ow.mode === "walking_out" ? 0.95 : 0.52;
+      let owWalking = false;
+      let owRotY = 0;
+      if (ow.mode === "walking_out" || ow.mode === "walking_back") {
+        const dx = owDestX - ownerChar.position.x;
+        const dz = owDestZ - ownerChar.position.z;
+        const dist = Math.hypot(dx, dz);
+        ow.standMix += (1 - ow.standMix) * 0.14;
+        if (dist > 0.06) {
+          owWalking = true;
+          const sp = Math.min(0.022, dist);
+          ownerChar.position.x += (dx / dist) * sp;
+          ownerChar.position.z += (dz / dist) * sp;
+          owRotY = Math.atan2(-dx, -dz);
+        } else {
+          ownerChar.position.x = owDestX;
+          ownerChar.position.z = owDestZ;
+          if (ow.mode === "walking_out") { ow.mode = "at_spot"; ow.nextSwitchAt = nowMs + 3500; }
+          else { ow.mode = "seated"; ow.nextSwitchAt = nowMs + 11000; }
+        }
+      } else if (ow.mode === "at_spot") {
+        ow.standMix += (1 - ow.standMix) * 0.14;
+        owRotY = Math.sin(t * 0.5) * 0.35;
+      } else {
+        ow.standMix += ((ownerDelegating ? 1 : 0) - ow.standMix) * 0.14;
+      }
+      let dOwRot = owRotY - ownerChar.rotation.y;
+      while (dOwRot > Math.PI) dOwRot -= Math.PI * 2;
+      while (dOwRot < -Math.PI) dOwRot += Math.PI * 2;
+      ownerChar.rotation.y += dOwRot * 0.1;
+
+      applyLifelikeLimbs(ownerChar, ownerSuit, ownerHead, ownerLeftArm, ownerRightArm, ownerLegs, ownerEyes, {
+        standMix: ow.standMix,
+        isWalking: owWalking,
+        walkPhase: t * 6.8,
+        intensity: 0.25,
+        isCelebrating: false,
+        isDelegating: ownerDelegating,
+        phaseOffset: 2.3,
+        baseY: 0.22,
+      });
+      projectToScreen(new THREE.Vector3(ownerChar.position.x, ownerChar.position.y + 2.33, 4.4 + ownerChar.position.z), ownerLabel);
 
       for (let i = packets.length - 1; i >= 0; i--) {
         const p = packets[i];
