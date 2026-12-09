@@ -111,6 +111,40 @@ import {
 
 import { DEFAULT_NATIVE_PI_MODEL, isLegacyGatewayProvider, sanitizePiModelSelection, resolvePiCliTarget } from '../services/model-catalog.js';
 
+/**
+ * Memilih model cadangan lintas-provider jika provider utama mati/error/kosong.
+ */
+async function resolveCrossProviderFallback(activeModel, defaultProvider = "openai-codex") {
+  const rawActive = String(activeModel || "").trim();
+  const isGroqModel =
+    rawActive.startsWith("groq/") ||
+    rawActive === "openai/gpt-oss-120b" ||
+    rawActive === "llama-3.1-8b-instant";
+  if (isGroqModel) return "";
+
+  const activeTarget = resolvePiCliTarget(defaultProvider, rawActive);
+  const activeFullId = `${activeTarget.provider}/${activeTarget.model}`;
+  const availableModels = await getAllPiProviderModels().catch(() => []);
+  if (!availableModels.length) return "";
+
+  const candidates = [
+    process.env.PI_FALLBACK_MODEL || "",
+    "antigravity/gemini-4-hydrogen",
+    "deepseek/deepseek-v4-pro",
+  ].map((s) => String(s || "").trim()).filter(Boolean);
+
+  for (const cand of candidates) {
+    const target = resolvePiCliTarget(defaultProvider, cand);
+    const fullId = `${target.provider}/${target.model}`;
+    if (fullId === activeFullId) continue;
+    if (target.provider === activeTarget.provider) continue;
+    if (availableModels.some((m) => m.id === fullId)) {
+      return fullId;
+    }
+  }
+  return "";
+}
+
 async function resolveModelProvider(modelId, fallbackProvider = 'openai-codex') {
   const raw = sanitizePiModelSelection(modelId);
   const slash = raw.indexOf('/');
@@ -872,44 +906,43 @@ ${effectivePrompt}` : effectivePrompt;
           code === 0 &&
           !responseText.trim();
 
-        if (isEmptyPiResponse) {
-          if (!emptyRetryAttempted) {
-            const repaired = await repairPiSession(executionCwd, scopedPiSessionId).catch(() => ({ repaired: 0, truncated: 0 }));
-            if (repaired.repaired > 0 || repaired.truncated > 0) {
-              console.warn(
-                `[Dispatcher] Pi membalas kosong. Membersihkan sesi (kosong: ${repaired.repaired}, giliran gagal: ${repaired.truncated}) lalu mengulang permintaan...`
-              );
-              return executeCli({
-                continuationCount,
-                freshRetryAttempted,
-                accumulatedText,
-                emptyRetryAttempted: true,
-              });
-            }
-          }
+        const isProviderError =
+          !useCmd &&
+          !task.cancelled &&
+          !responseText.trim() &&
+          (task.timedOut || Boolean(error) || Boolean(jsonError) || code !== 0);
 
-          if (!fallbackAttempted) {
-            const activeModel = modelOverride || userModel || process.env.PI_MODEL || DEFAULT_PI_MODEL;
-            const isGroqModel =
-              activeModel.startsWith("groq/") ||
-              activeModel === "openai/gpt-oss-120b" ||
-              activeModel === "llama-3.1-8b-instant";
-            const fallbackModel = process.env.PI_FALLBACK_MODEL || '';
-            const fallbackTarget = resolvePiCliTarget(process.env.PI_PROVIDER || 'openai-codex', fallbackModel);
-            const availableModels = await getAllPiProviderModels().catch(() => []);
-            if (!isGroqModel && fallbackModel && fallbackModel !== activeModel && availableModels.some((m) => m.id === `${fallbackTarget.provider}/${fallbackTarget.model}`)) {
-              console.warn(
-                `[Dispatcher] Model ${activeModel} terus membalas kosong. Beralih ke fallback ${fallbackModel}...`
-              );
-              return executeCli({
-                continuationCount,
-                freshRetryAttempted,
-                accumulatedText,
-                emptyRetryAttempted: true,
-                fallbackAttempted: true,
-                modelOverride: fallbackModel,
-              });
-            }
+        if (isEmptyPiResponse && !emptyRetryAttempted) {
+          const repaired = await repairPiSession(executionCwd, scopedPiSessionId).catch(() => ({ repaired: 0, truncated: 0 }));
+          if (repaired.repaired > 0 || repaired.truncated > 0) {
+            console.warn(
+              `[Dispatcher] Pi membalas kosong. Membersihkan sesi (kosong: ${repaired.repaired}, giliran gagal: ${repaired.truncated}) lalu mengulang permintaan...`
+            );
+            return executeCli({
+              continuationCount,
+              freshRetryAttempted,
+              accumulatedText,
+              emptyRetryAttempted: true,
+            });
+          }
+        }
+
+        if ((isEmptyPiResponse || isProviderError) && !fallbackAttempted) {
+          const activeModel = modelOverride || userModel || process.env.PI_MODEL || DEFAULT_PI_MODEL;
+          const fallbackModel = await resolveCrossProviderFallback(activeModel, process.env.PI_PROVIDER || "openai-codex");
+          if (fallbackModel) {
+            const reason = isProviderError ? (jsonError || error?.message || `exit ${code}`) : "balasan kosong";
+            console.warn(
+              `[Dispatcher] Model ${activeModel} gagal (${reason}). Beralih ke fallback lintas-provider ${fallbackModel}...`
+            );
+            return executeCli({
+              continuationCount,
+              freshRetryAttempted,
+              accumulatedText,
+              emptyRetryAttempted: true,
+              fallbackAttempted: true,
+              modelOverride: fallbackModel,
+            });
           }
         }
 
@@ -1317,11 +1350,16 @@ export async function runAgentAutonomous({
     }
   }
 
-  if (isEmptyPiOutput() && !modelOverride && piModel && !piModel.startsWith("groq/")) {
-    const fallbackModel = process.env.PI_FALLBACK_MODEL || '';
-    const fallbackTarget = resolvePiCliTarget(resolvedPiProvider, fallbackModel);
-    if (fallbackModel && fallbackModel !== piModel && (await getAllPiProviderModels()).some((m) => m.id === `${fallbackTarget.provider}/${fallbackTarget.model}`)) {
-      console.warn(`[Dispatcher] Subagent Pi terus membalas kosong. Beralih ke fallback ${fallbackModel}...`);
+  const subagentNeedsFallback =
+    !modelOverride &&
+    piModel &&
+    !piModel.startsWith("groq/") &&
+    (isEmptyPiOutput() || Boolean(piParser?.getError()) || (res.code !== 0 && !piParser?.getText()));
+
+  if (subagentNeedsFallback) {
+    const fallbackModel = await resolveCrossProviderFallback(piModel, resolvedPiProvider);
+    if (fallbackModel) {
+      console.warn(`[Dispatcher] Subagent Pi (${piModel}) gagal/kosong. Beralih ke fallback ${fallbackModel}...`);
       piParser = createPiEventParser();
       res = await runProcess({
         command: binToRun,
