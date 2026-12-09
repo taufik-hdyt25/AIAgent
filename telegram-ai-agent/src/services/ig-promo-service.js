@@ -190,7 +190,7 @@ async function generateCloudflareImage({ imagePrompt, appId }) {
       Authorization: `Bearer ${apiToken}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ prompt: imagePrompt, num_steps: 4 }),
+    body: JSON.stringify({ prompt: imagePrompt }),
     signal: AbortSignal.timeout(60_000),
   });
   if (!res.ok) {
