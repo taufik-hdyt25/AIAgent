@@ -18,6 +18,7 @@ export const APP_PROMO_CATALOG = [
     name: "TH Digital",
     projectDir: "th-digital",
     url: "https://digital-product.thstudio.web.id/",
+    accentColor: "#7C3AED",
     palette: "violet (#6D4AFF), soft lavender, crisp white",
     visualConcept: "3D floating mockups of a sleek digital tablet displaying a clean productivity planner, a modern hardcover e-book cover, and floating PDF checklist sheets on a clean soft lavender studio backdrop",
     summary: "Toko produk digital Indonesia berisi e-book, workbook, planner, dan checklist PDF praktis. Bayar instan via QRIS, langsung unduh & terkirim otomatis ke email.",
@@ -28,6 +29,7 @@ export const APP_PROMO_CATALOG = [
     name: "Kataku",
     projectDir: "kataku",
     url: "Google Play Store (Kataku - TH Studio)",
+    accentColor: "#10B981",
     palette: "emerald green, warm amber, clean tactile 3D",
     visualConcept: "3D smartphone screen showing a cozy crossword puzzle grid and circular letter wheel with tactile wooden/amber letter tiles floating around in warm studio lighting",
     summary: "Game teka-teki susun kata bahasa Indonesia di Android untuk mengasah otak dan kosakata dengan ratusan level dan chapter menantang.",
@@ -38,6 +40,7 @@ export const APP_PROMO_CATALOG = [
     name: "My Weton (Kalender Jawa)",
     projectDir: "my-weton",
     url: "Google Play Store (My Weton - Kalender Jawa)",
+    accentColor: "#F59E0B",
     palette: "royal Javanese gold, deep batik navy, warm cream",
     visualConcept: "3D smartphone displaying a refined Javanese calendar interface with subtle golden batik ornament motifs, crescent moon, and traditional geometric accents on a deep navy and cream background",
     summary: "Aplikasi Android Kalender Jawa lengkap untuk cek weton lahir, perhitungan neptu, kecocokan jodoh menurut Primbon, serta hari baik.",
@@ -48,6 +51,7 @@ export const APP_PROMO_CATALOG = [
     name: "TH Quiz",
     projectDir: "th-quiz",
     url: "Google Play Store (TH Quiz - TH Studio)",
+    accentColor: "#3B82F6",
     palette: "electric blue, vibrant orange, playful modern UI",
     visualConcept: "3D smartphone displaying a colorful multiple-choice quiz card interface surrounded by floating 3D golden trophy, question mark badges, and glowing checkmark icons",
     summary: "Game kuis edukasi dan pengetahuan umum interaktif di Android dengan beragam kategori soal, skor, dan tantangan seru.",
@@ -58,6 +62,7 @@ export const APP_PROMO_CATALOG = [
     name: "TH Blog",
     projectDir: "th-blog",
     url: "https://blog.thstudio.web.id/",
+    accentColor: "#06B6D4",
     palette: "indigo, cyan, clean editorial minimal",
     visualConcept: "Modern smartphone and minimalist floating article cards showing clean blog layouts, tech illustrations, and glowing reward coin icons on an indigo-cyan editorial background",
     summary: "Platform artikel teknologi, tips produktivitas, dan aplikasi Android baca artikel yang memberi poin reward untuk pembaca.",
@@ -68,6 +73,7 @@ export const APP_PROMO_CATALOG = [
     name: "Artosku",
     projectDir: "Artosku",
     url: "Google Play Store (Artosku)",
+    accentColor: "#14B8A6",
     palette: "fresh mint green, slate navy, clean finance UI",
     visualConcept: "3D smartphone showing a clean personal finance tracker with donut expense chart and wallet balance card, surrounded by floating minimalist coins and upward savings graph",
     summary: "Aplikasi pencatat keuangan pribadi dan anggaran harian/bulanan di Android yang simpel, cepat, dan membantu kontrol pengeluaran.",
@@ -78,6 +84,7 @@ export const APP_PROMO_CATALOG = [
     name: "TH AI Prompt",
     projectDir: "th-ai-prompt",
     url: "Google Play Store (TH AI Prompt)",
+    accentColor: "#A855F7",
     palette: "neon purple, dark slate, futuristic glow",
     visualConcept: "3D smartphone showing glowing AI prompt cards and magic sparkle icons floating over a sleek dark-slate futuristic desk setup with soft purple rim lighting",
     summary: "Aplikasi kumpulan prompt AI siap pakai dan generator ide untuk ChatGPT, Gemini, serta kebutuhan konten & kerja harian.",
@@ -185,7 +192,127 @@ function resolveCloudflareConfig() {
   return { accountId, apiToken, model };
 }
 
-async function generateCloudflareImage({ imagePrompt, appId }) {
+function escapeXml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function wrapLines(text, maxChars = 26, maxLines = 3) {
+  const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = "";
+  for (const w of words) {
+    const next = cur ? `${cur} ${w}` : w;
+    if (next.length <= maxChars) {
+      cur = next;
+    } else {
+      if (cur) lines.push(cur);
+      cur = w;
+      if (lines.length >= maxLines) break;
+    }
+  }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  return lines.slice(0, maxLines);
+}
+
+async function compositeSlideGraphic({ buffer, app, slide, slideIndex, totalSlides }) {
+  let sharp;
+  try {
+    sharp = (await import("sharp")).default;
+  } catch {
+    return buffer;
+  }
+
+  const accent = app.accentColor || "#7C3AED";
+  const badgeText = escapeXml(app.name.toUpperCase());
+  const slidePill = `${slideIndex + 1} / ${totalSlides}`;
+
+  let overlayBody = "";
+  if (slideIndex === 0) {
+    const headLines = wrapLines(slide.headline || app.name, 22, 3);
+    const subLines = wrapLines(slide.subheadline || app.summary, 42, 2);
+    const headYStart = 760 - (headLines.length - 1) * 60;
+    const headSvg = headLines
+      .map((ln, i) => `<text x="64" y="${headYStart + i * 62}" font-family="Liberation Sans, DejaVu Sans, sans-serif" font-size="54" font-weight="800" fill="#FFFFFF" letter-spacing="-0.5">${escapeXml(ln)}</text>`)
+      .join("");
+    const subSvg = subLines
+      .map((ln, i) => `<text x="64" y="${headYStart + headLines.length * 62 + 12 + i * 34}" font-family="Liberation Sans, DejaVu Sans, sans-serif" font-size="25" font-weight="500" fill="#E2E8F0">${escapeXml(ln)}</text>`)
+      .join("");
+
+    overlayBody = `
+      <defs>
+        <linearGradient id="topGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#090D16" stop-opacity="0.72"/>
+          <stop offset="100%" stop-color="#090D16" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="botGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#090D16" stop-opacity="0"/>
+          <stop offset="45%" stop-color="#090D16" stop-opacity="0.78"/>
+          <stop offset="100%" stop-color="#090D16" stop-opacity="0.95"/>
+        </linearGradient>
+      </defs>
+      <rect x="0" y="0" width="1080" height="240" fill="url(#topGrad)"/>
+      <rect x="0" y="540" width="1080" height="540" fill="url(#botGrad)"/>
+      <rect x="60" y="56" width="${Math.min(460, 80 + badgeText.length * 16)}" height="48" rx="24" fill="${accent}"/>
+      <text x="86" y="88" font-family="Liberation Sans, DejaVu Sans, sans-serif" font-size="21" font-weight="800" fill="#FFFFFF" letter-spacing="1.2">${badgeText}</text>
+      <rect x="910" y="56" width="110" height="44" rx="22" fill="#0F172A" fill-opacity="0.75" stroke="#FFFFFF" stroke-opacity="0.25" stroke-width="1.5"/>
+      <text x="965" y="85" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">${slidePill}</text>
+      ${headSvg}
+      ${subSvg}
+      <rect x="64" y="968" width="410" height="54" rx="27" fill="#FFFFFF" fill-opacity="0.14" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
+      <text x="92" y="1002" font-family="Liberation Sans, DejaVu Sans, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">Geser untuk lihat detail  →</text>
+      <text x="1016" y="1002" text-anchor="end" font-family="Liberation Sans, DejaVu Sans, sans-serif" font-size="21" font-weight="600" fill="#CBD5E1">@thofficial.id</text>
+    `;
+  } else {
+    const headLines = wrapLines(slide.headline || `Kenapa ${app.name}?`, 24, 2);
+    const bullets = (Array.isArray(slide.bullets) && slide.bullets.length ? slide.bullets : [app.summary]).slice(0, 3);
+    const cta = escapeXml(slide.ctaText || `Coba ${app.name} Sekarang`);
+    const headSvg = headLines
+      .map((ln, i) => `<text x="104" y="${238 + i * 56}" font-family="Liberation Sans, DejaVu Sans, sans-serif" font-size="44" font-weight="800" fill="#FFFFFF">${escapeXml(ln)}</text>`)
+      .join("");
+    const bulletsSvg = bullets
+      .map((b, idx) => {
+        const by = 395 + idx * 142;
+        const bLines = wrapLines(b, 38, 2);
+        const textSvg = bLines
+          .map((bl, li) => `<text x="182" y="${by + (bLines.length === 1 ? 63 : 48 + li * 32)}" font-family="Liberation Sans, DejaVu Sans, sans-serif" font-size="26" font-weight="600" fill="#F1F5F9">${escapeXml(bl)}</text>`)
+          .join("");
+        return `
+          <rect x="104" y="${by}" width="872" height="112" rx="20" fill="#1E293B" fill-opacity="0.72" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
+          <circle cx="144" cy="${by + 56}" r="18" fill="${accent}"/>
+          <text x="144" y="${by + 63}" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, sans-serif" font-size="22" font-weight="800" fill="#FFFFFF">✓</text>
+          ${textSvg}
+        `;
+      })
+      .join("");
+
+    overlayBody = `
+      <rect x="0" y="0" width="1080" height="1080" fill="#090D16" fill-opacity="0.62"/>
+      <rect x="64" y="96" width="952" height="888" rx="34" fill="#0F172A" fill-opacity="0.82" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="2"/>
+      <rect x="104" y="136" width="${Math.min(460, 80 + badgeText.length * 15)}" height="42" rx="21" fill="${accent}"/>
+      <text x="128" y="164" font-family="Liberation Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="800" fill="#FFFFFF" letter-spacing="1">${badgeText}</text>
+      <text x="972" y="164" text-anchor="end" font-family="Liberation Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="700" fill="#94A3B8">${slidePill}</text>
+      ${headSvg}
+      ${bulletsSvg}
+      <rect x="104" y="848" width="872" height="82" rx="22" fill="${accent}"/>
+      <text x="540" y="898" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, sans-serif" font-size="27" font-weight="800" fill="#FFFFFF">${cta}</text>
+      <text x="540" y="962" text-anchor="middle" font-family="Liberation Sans, DejaVu Sans, sans-serif" font-size="19" font-weight="600" fill="#94A3B8">@thofficial.id  •  ${escapeXml(app.url)}</text>
+    `;
+  }
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080">${overlayBody}</svg>`;
+  return sharp(buffer)
+    .resize(1080, 1080, { fit: "cover" })
+    .composite([{ input: Buffer.from(svg), top: 0, left: 0 }])
+    .jpeg({ quality: 92 })
+    .toBuffer();
+}
+
+async function generateCloudflareImage({ imagePrompt, appId, overlay = null }) {
   const { accountId, apiToken, model } = resolveCloudflareConfig();
   if (!accountId || !apiToken) {
     throw new Error("CLOUDFLARE_ACCOUNT_ID atau CLOUDFLARE_API_TOKEN belum diisi di .env.");
@@ -214,6 +341,10 @@ async function generateCloudflareImage({ imagePrompt, appId }) {
     imageBuffer = Buffer.from(b64, "base64");
   } else {
     imageBuffer = Buffer.from(await res.arrayBuffer());
+  }
+
+  if (overlay) {
+    imageBuffer = await compositeSlideGraphic({ buffer: imageBuffer, ...overlay });
   }
 
   const isPng = imageBuffer[0] === 0x89 && imageBuffer[1] === 0x50;
@@ -302,26 +433,43 @@ export async function runIgPromoPipeline({ appId = "", bot = null, skipPublish =
     `Balas HANYA JSON valid dengan format:`,
     `{`,
     `  "caption": "Caption Bahasa Indonesia yang natural, menarik, tidak kaku, ada hook di baris pertama, ajakan geser slide, CTA jelas, dan 5-7 hashtag relevan di akhir (maks 950 karakter).",`,
-    `  "imagePrompts": [`,
-    `    "Slide 1 English prompt (Hero hook visual) for a 1:1 square modern social media graphic grounded directly in: ${app.visualConcept}. Brand palette: ${app.palette}. Clean studio lighting, sharp focus, strictly NO text, NO letters, NO numbers, NO watermarks.",`,
-    `    "Slide 2 English prompt (Feature/benefit close-up visual, different camera angle or composition from Slide 1) for a 1:1 square graphic grounded directly in: ${app.visualConcept}. Brand palette: ${app.palette}. Clean studio lighting, sharp focus, strictly NO text, NO letters, NO numbers, NO watermarks."`,
+    `  "slides": [`,
+    `    {`,
+    `      "headline": "Headline Slide 1 Bahasa Indonesia yang kuat (4-7 kata)",`,
+    `      "subheadline": "Subjudul singkat 1 kalimat (maks 12 kata)",`,
+    `      "imagePrompt": "Slide 1 English prompt (Hero hook visual) for a 1:1 square modern social media graphic grounded directly in: ${app.visualConcept}. Brand palette: ${app.palette}. Clean studio lighting, sharp focus, strictly NO text, NO letters, NO numbers, NO watermarks."`,
+    `    },`,
+    `    {`,
+    `      "headline": "Judul Slide 2 Bahasa Indonesia (3-6 kata, misal Keunggulan Utama)",`,
+    `      "bullets": ["Manfaat 1 singkat (maks 7 kata)", "Manfaat 2 singkat (maks 7 kata)", "Manfaat 3 singkat (maks 7 kata)"],`,
+    `      "ctaText": "CTA singkat Bahasa Indonesia (misal Coba Gratis Sekarang)",`,
+    `      "imagePrompt": "Slide 2 English prompt (Feature/benefit close-up visual, different camera angle from Slide 1) for a 1:1 square graphic grounded directly in: ${app.visualConcept}. Brand palette: ${app.palette}. Clean studio lighting, sharp focus, strictly NO text, NO letters, NO numbers, NO watermarks."`,
+    `    }`,
     `  ]`,
     `}`,
   ].filter(Boolean).join("\n");
 
   const draft = await runPiWriterJson(writerPrompt);
   const caption = String(draft.caption || "").trim();
-  const rawPrompts = Array.isArray(draft.imagePrompts)
-    ? draft.imagePrompts.map((p) => String(p || "").trim()).filter(Boolean)
-    : (draft.imagePrompt ? [String(draft.imagePrompt).trim()] : []);
-  if (!caption || !rawPrompts.length) throw new Error("Caption atau imagePrompts kosong.");
-  const imagePrompts = rawPrompts.length >= 2
-    ? rawPrompts.slice(0, 3)
-    : [rawPrompts[0], `${rawPrompts[0]}, alternative isometric close-up composition focusing on app interface details`];
+  const rawSlides = Array.isArray(draft.slides) ? draft.slides.filter((s) => s && s.imagePrompt) : [];
+  const slides = rawSlides.length >= 2
+    ? rawSlides.slice(0, 3)
+    : [
+        { headline: app.name, subheadline: app.summary, imagePrompt: rawSlides[0]?.imagePrompt || `${app.visualConcept}, ${app.palette}, studio lighting, no text` },
+        { headline: `Fitur Unggulan ${app.name}`, bullets: [app.summary], ctaText: `Coba ${app.name} Sekarang`, imagePrompt: `${app.visualConcept}, isometric close-up view, ${app.palette}, studio lighting, no text` },
+      ];
+  if (!caption) throw new Error("Caption kosong.");
 
   const mediaList = await Promise.all(
-    imagePrompts.map((prompt, idx) => generateCloudflareImage({ imagePrompt: prompt, appId: `${app.id}-s${idx + 1}` }))
+    slides.map((slide, idx) =>
+      generateCloudflareImage({
+        imagePrompt: String(slide.imagePrompt).trim(),
+        appId: `${app.id}-s${idx + 1}`,
+        overlay: { app, slide, slideIndex: idx, totalSlides: slides.length },
+      })
+    )
   );
+  const imagePrompts = slides.map((s) => String(s.imagePrompt).trim());
   const imageUrls = mediaList.map((m) => m.publicUrl);
   const igResult = skipPublish
     ? { published: false, status: "draft_only", reason: "skipPublish=true", slideCount: imageUrls.length }

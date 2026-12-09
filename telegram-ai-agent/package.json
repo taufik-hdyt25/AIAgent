@@ -20,7 +20,8 @@
   "dependencies": {
     "@earendil-works/pi-coding-agent": "^1.4.0",
     "dotenv": "^16.4.7",
-    "grammy": "^1.35.0"
+    "grammy": "^1.35.0",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "esbuild": "^0.25.0"
