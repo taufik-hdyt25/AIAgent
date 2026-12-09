@@ -164,8 +164,9 @@ async function runPiWriterJson(prompt) {
   if (res.error || res.code !== 0) {
     throw new Error(String(res.stderr || res.error || "Writer AI gagal").slice(0, 220));
   }
-  const raw = (parser.getFinalText?.() || res.stdout || "").trim();
-  const match = raw.match(/\{[\s\S]*\}/);
+  const raw = (parser.getText?.() || res.stdout || "").trim();
+  const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  const match = cleaned.match(/\{[\s\S]*\}/);
   if (!match) throw new Error("Output Writer AI bukan JSON valid.");
   return JSON.parse(match[0]);
 }
