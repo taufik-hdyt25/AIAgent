@@ -1477,6 +1477,8 @@
             else if (latest.type === "route" || latest.type === "studio") triggerCeoDelegation(latest.role || "coder");
             else if (latest.type === "done") triggerTaskComplete(latest.role || "coder");
           }
+        } else if (feed) {
+          feed.innerHTML = '<div class="feed-item">Belum ada aktivitas kantor terbaru.</div>';
         }
       } catch {}
     }
