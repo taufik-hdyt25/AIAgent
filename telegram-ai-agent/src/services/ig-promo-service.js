@@ -225,38 +225,62 @@ async function generateCloudflareImage({ imagePrompt, appId }) {
   return { filename, filePath, publicUrl: `${baseUrl}/promo-media/${filename}` };
 }
 
-async function publishToInstagram({ imageUrl, caption }) {
+async function createIgMediaContainer({ igUserId, token, payload }) {
+  const res = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(igUserId)}/media`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...payload, access_token: token }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.id) {
+    throw new Error(`IG media container gagal: ${json?.error?.message || res.status}`);
+  }
+  return json.id;
+}
+
+async function publishToInstagram({ imageUrls, caption }) {
   const token = (process.env.META_ACCESS_TOKEN || process.env.IG_ACCESS_TOKEN || "").trim();
   const igUserId = (process.env.IG_USER_ID || "").trim();
   if (!token || !igUserId) {
     return { published: false, status: "pending_token", reason: "META_ACCESS_TOKEN atau IG_USER_ID belum diatur di .env." };
   }
 
-  const createRes = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(igUserId)}/media`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ image_url: imageUrl, caption, access_token: token }),
-    signal: AbortSignal.timeout(30_000),
-  });
-  const createJson = await createRes.json().catch(() => ({}));
-  if (!createRes.ok || !createJson.id) {
-    throw new Error(`IG media container gagal: ${createJson?.error?.message || createRes.status}`);
+  let creationId;
+  if (imageUrls.length > 1) {
+    const childIds = await Promise.all(
+      imageUrls.map((imageUrl) =>
+        createIgMediaContainer({ igUserId, token, payload: { image_url: imageUrl, is_carousel_item: true } })
+      )
+    );
+    await new Promise((r) => setTimeout(r, 2500));
+    creationId = await createIgMediaContainer({
+      igUserId,
+      token,
+      payload: { media_type: "CAROUSEL", children: childIds.join(","), caption },
+    });
+  } else {
+    creationId = await createIgMediaContainer({
+      igUserId,
+      token,
+      payload: { image_url: imageUrls[0], caption },
+    });
   }
 
-  // Wait briefly for Meta to fetch the image URL before publishing
+  // Wait briefly for Meta to process media before publishing
   await new Promise((r) => setTimeout(r, 2500));
 
   const pubRes = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(igUserId)}/media_publish`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ creation_id: createJson.id, access_token: token }),
+    body: JSON.stringify({ creation_id: creationId, access_token: token }),
     signal: AbortSignal.timeout(30_000),
   });
   const pubJson = await pubRes.json().catch(() => ({}));
   if (!pubRes.ok || !pubJson.id) {
     throw new Error(`IG media_publish gagal: ${pubJson?.error?.message || pubRes.status}`);
   }
-  return { published: true, status: "published", igMediaId: pubJson.id, creationId: createJson.id };
+  return { published: true, status: "published", igMediaId: pubJson.id, creationId, slideCount: imageUrls.length };
 }
 
 export async function runIgPromoPipeline({ appId = "", bot = null, skipPublish = false } = {}) {
@@ -265,7 +289,7 @@ export async function runIgPromoPipeline({ appId = "", bot = null, skipPublish =
 
   const writerPrompt = [
     `Kamu adalah Social Media Strategist untuk TH Studio (Instagram @thofficial.id).`,
-    `Buat 1 konten Instagram feed untuk aplikasi berikut:`,
+    `Buat 1 konten Instagram Carousel (2 slide) untuk aplikasi berikut:`,
     `- Nama App: ${app.name}`,
     `- Deskripsi: ${app.summary}`,
     `- Target Audiens: ${app.audience}`,
@@ -277,20 +301,31 @@ export async function runIgPromoPipeline({ appId = "", bot = null, skipPublish =
     ``,
     `Balas HANYA JSON valid dengan format:`,
     `{`,
-    `  "caption": "Caption Bahasa Indonesia yang natural, menarik, tidak kaku, ada hook di baris pertama, CTA jelas, dan 5-7 hashtag relevan di akhir (maks 950 karakter).",`,
-    `  "imagePrompt": "Detailed English prompt for a 1:1 square modern social media graphic grounded directly in this visual concept: ${app.visualConcept}. Match the brand palette (${app.palette}) and angle (${angle.label}). Clean studio lighting, sharp focus, strictly NO text, NO letters, NO numbers, NO watermarks inside the image."`,
+    `  "caption": "Caption Bahasa Indonesia yang natural, menarik, tidak kaku, ada hook di baris pertama, ajakan geser slide, CTA jelas, dan 5-7 hashtag relevan di akhir (maks 950 karakter).",`,
+    `  "imagePrompts": [`,
+    `    "Slide 1 English prompt (Hero hook visual) for a 1:1 square modern social media graphic grounded directly in: ${app.visualConcept}. Brand palette: ${app.palette}. Clean studio lighting, sharp focus, strictly NO text, NO letters, NO numbers, NO watermarks.",`,
+    `    "Slide 2 English prompt (Feature/benefit close-up visual, different camera angle or composition from Slide 1) for a 1:1 square graphic grounded directly in: ${app.visualConcept}. Brand palette: ${app.palette}. Clean studio lighting, sharp focus, strictly NO text, NO letters, NO numbers, NO watermarks."`,
+    `  ]`,
     `}`,
   ].filter(Boolean).join("\n");
 
   const draft = await runPiWriterJson(writerPrompt);
   const caption = String(draft.caption || "").trim();
-  const imagePrompt = String(draft.imagePrompt || "").trim();
-  if (!caption || !imagePrompt) throw new Error("Caption atau imagePrompt kosong.");
+  const rawPrompts = Array.isArray(draft.imagePrompts)
+    ? draft.imagePrompts.map((p) => String(p || "").trim()).filter(Boolean)
+    : (draft.imagePrompt ? [String(draft.imagePrompt).trim()] : []);
+  if (!caption || !rawPrompts.length) throw new Error("Caption atau imagePrompts kosong.");
+  const imagePrompts = rawPrompts.length >= 2
+    ? rawPrompts.slice(0, 3)
+    : [rawPrompts[0], `${rawPrompts[0]}, alternative isometric close-up composition focusing on app interface details`];
 
-  const media = await generateCloudflareImage({ imagePrompt, appId: app.id });
+  const mediaList = await Promise.all(
+    imagePrompts.map((prompt, idx) => generateCloudflareImage({ imagePrompt: prompt, appId: `${app.id}-s${idx + 1}` }))
+  );
+  const imageUrls = mediaList.map((m) => m.publicUrl);
   const igResult = skipPublish
-    ? { published: false, status: "draft_only", reason: "skipPublish=true" }
-    : await publishToInstagram({ imageUrl: media.publicUrl, caption });
+    ? { published: false, status: "draft_only", reason: "skipPublish=true", slideCount: imageUrls.length }
+    : await publishToInstagram({ imageUrls, caption });
 
   state.lastAppIndex = appIndex;
   state.lastAngleIndex = angleIndex;
@@ -300,8 +335,9 @@ export async function runIgPromoPipeline({ appId = "", bot = null, skipPublish =
       appName: app.name,
       angle: angle.label,
       caption,
-      imagePrompt,
-      imageUrl: media.publicUrl,
+      imagePrompts,
+      imageUrl: imageUrls[0],
+      imageUrls,
       igStatus: igResult.status,
       igMediaId: igResult.igMediaId || null,
       createdAt: new Date().toISOString(),
@@ -310,7 +346,7 @@ export async function runIgPromoPipeline({ appId = "", bot = null, skipPublish =
   ].slice(0, 20);
   saveState(state);
 
-  console.log(`[Agent] Dispatch selesai ig-promo app=${app.id} status=${igResult.status}`);
+  console.log(`[Agent] Dispatch selesai ig-promo app=${app.id} slides=${imageUrls.length} status=${igResult.status}`);
 
   if (bot) {
     const targetId =
@@ -318,21 +354,26 @@ export async function runIgPromoPipeline({ appId = "", bot = null, skipPublish =
       String(process.env.ALLOWED_TELEGRAM_IDS || "").split(",")[0]?.trim();
     if (targetId) {
       const statusBadge = igResult.published
-        ? `✅ Terbit ke Instagram (@thofficial.id) · ID: ${igResult.igMediaId}`
-        : `⏳ Preview Siap (${igResult.reason || igResult.status})`;
+        ? `✅ Terbit Carousel (${imageUrls.length} slide) ke Instagram (@thofficial.id) · ID: ${igResult.igMediaId}`
+        : `⏳ Preview Carousel (${imageUrls.length} slide) Siap (${igResult.reason || igResult.status})`;
       const msg = `📸 *Auto-Promo Instagram (${app.name})*\nAngle: _${angle.label}_\nStatus: ${statusBadge}\n\n${caption}`;
       try {
         const { InputFile } = await import("grammy");
-        await bot.api.sendPhoto(targetId, new InputFile(media.filePath), { caption: msg.slice(0, 1020), parse_mode: "Markdown" }).catch(async () => {
-          await bot.api.sendPhoto(targetId, new InputFile(media.filePath), { caption: msg.slice(0, 1020) });
+        const mediaGroup = mediaList.map((m, idx) => ({
+          type: "photo",
+          media: new InputFile(m.filePath),
+          ...(idx === 0 ? { caption: msg.slice(0, 1020), parse_mode: "Markdown" } : {}),
+        }));
+        await bot.api.sendMediaGroup(targetId, mediaGroup).catch(async () => {
+          await bot.api.sendPhoto(targetId, new InputFile(mediaList[0].filePath), { caption: msg.slice(0, 1020) });
         });
       } catch {
-        await bot.api.sendMessage(targetId, `${msg}\n\n🖼️ ${media.publicUrl}`).catch(() => {});
+        await bot.api.sendMessage(targetId, `${msg}\n\n🖼️ ${imageUrls.join("\n🖼️ ")}`).catch(() => {});
       }
     }
   }
 
-  return { ok: true, appId: app.id, appName: app.name, angle: angle.label, caption, imagePrompt, imageUrl: media.publicUrl, ig: igResult };
+  return { ok: true, appId: app.id, appName: app.name, angle: angle.label, caption, imagePrompts, imageUrl: imageUrls[0], imageUrls, ig: igResult };
 }
 
 function getMsUntilNext10AM() {

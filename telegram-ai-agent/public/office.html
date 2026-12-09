@@ -1517,8 +1517,11 @@
           });
           const data = await res.json();
           if (!res.ok || !data.ok) throw new Error(data.error || "IG Promo gagal");
-          replyMeta.textContent = `📸 IG Promo (${data.appName} · ${data.angle})`;
-          replyText.textContent = `Status IG: ${data.ig?.published ? `Terbit (${data.ig.igMediaId})` : (data.ig?.reason || data.ig?.status)}\nGambar: ${data.imageUrl}\n\n${data.caption}`;
+          const slidesText = Array.isArray(data.imageUrls) && data.imageUrls.length
+            ? data.imageUrls.map((u, i) => `Slide ${i + 1}: ${u}`).join("\n")
+            : `Gambar: ${data.imageUrl}`;
+          replyMeta.textContent = `📸 IG Carousel (${data.appName} · ${data.angle})`;
+          replyText.textContent = `Status IG: ${data.ig?.published ? `Terbit (${data.ig.slideCount || 2} slide · ID: ${data.ig.igMediaId})` : (data.ig?.reason || data.ig?.status)}\n${slidesText}\n\n${data.caption}`;
           replyDrawer.classList.add("open");
           pollOfficeState();
         } catch (err) {
