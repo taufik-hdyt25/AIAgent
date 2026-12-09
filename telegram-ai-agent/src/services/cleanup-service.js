@@ -65,6 +65,16 @@ export async function executeServerCleanup() {
     console.warn("[Cleanup] /tmp clean error:", e.message);
   }
 
+  try {
+    // 5. Clean promo-media files older than 14 days
+    await execAsync(
+      "find \"$HOME/.th-agent/data/promo-media\" -type f -mtime +14 -delete >/dev/null 2>&1 || true",
+      EXEC_OPTS
+    );
+  } catch (e) {
+    console.warn("[Cleanup] promo-media clean error:", e.message);
+  }
+
   const durationSec = Math.round((Date.now() - startedAt) / 1000);
   const afterDisk = await getDiskUsage();
 
