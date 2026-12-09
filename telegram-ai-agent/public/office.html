@@ -1096,11 +1096,11 @@
         const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 12), suitMat);
         const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.18, 8, 12), suitMat);
         upper.position.set(0, -0.12, -0.02);
-        upper.rotation.x = 0.22;
+        upper.rotation.x = 0.18;
 
         const elbow = new THREE.Group();
-        elbow.position.set(0, -0.23, -0.05);
-        elbow.rotation.x = -Math.PI / 2.6;
+        elbow.position.set(0, -0.23, -0.04);
+        elbow.rotation.x = Math.PI / 2.6;
         const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.054, 0.17, 8, 12), suitMat);
         forearm.position.set(0, -0.11, 0);
         const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.03, 12), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
@@ -1109,7 +1109,7 @@
         hand.scale.set(0.85, 1.15, 0.65);
         hand.position.set(0, -0.255, 0);
         const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.026, 6, 8), skinMat);
-        thumb.position.set(-side * 0.038, -0.245, -0.02);
+        thumb.position.set(-side * 0.038, -0.245, 0.02);
         thumb.rotation.z = side * 0.45;
         elbow.add(forearm, cuff, hand, thumb);
 
