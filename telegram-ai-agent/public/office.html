@@ -342,8 +342,9 @@
     controls.maxDistance = 16.5;
     controls.target.set(0, 1.2, -0.2);
 
-    // Warm Office Lighting
-    scene.add(new THREE.HemisphereLight(0xe2e8f0, 0x334155, 1.05));
+    // Warm Office Lighting + Dynamic WIB Time-of-Day Sky
+    const hemiLight = new THREE.HemisphereLight(0xe2e8f0, 0x334155, 1.05);
+    scene.add(hemiLight);
     const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.55);
     sunLight.position.set(7, 13, 9);
     sunLight.castShadow = true;
@@ -358,6 +359,48 @@
     const coolFill = new THREE.PointLight(0x38bdf8, 1.2, 18);
     coolFill.position.set(5, 4.2, -1);
     scene.add(coolFill);
+
+    function applyTimeOfDayLighting() {
+      const wibHour = (new Date().getUTCHours() + 7) % 24;
+      const g = sctx.createLinearGradient(0, 0, 0, 512);
+      if (wibHour >= 6 && wibHour < 16) {
+        g.addColorStop(0.0, "#0284c7");
+        g.addColorStop(0.55, "#38bdf8");
+        g.addColorStop(1.0, "#bae6fd");
+        sunLight.color.setHex(0xfffbeb);
+        sunLight.intensity = 1.85;
+        hemiLight.intensity = 1.25;
+        warmFill.intensity = 0.85;
+        coolFill.intensity = 0.75;
+        scene.fog.color.setHex(0x1e3a5f);
+      } else if (wibHour >= 16 && wibHour < 18) {
+        g.addColorStop(0.0, "#1e1b4b");
+        g.addColorStop(0.5, "#7c2d12");
+        g.addColorStop(1.0, "#fb923c");
+        sunLight.color.setHex(0xfdba74);
+        sunLight.intensity = 1.5;
+        hemiLight.intensity = 1.05;
+        warmFill.intensity = 1.45;
+        coolFill.intensity = 1.0;
+        scene.fog.color.setHex(0x271c2e);
+      } else {
+        g.addColorStop(0.0, "#0f172a");
+        g.addColorStop(0.45, "#1e293b");
+        g.addColorStop(0.78, "#334155");
+        g.addColorStop(1.0, "#1e1b4b");
+        sunLight.color.setHex(0xcbd5e1);
+        sunLight.intensity = 1.15;
+        hemiLight.intensity = 0.9;
+        warmFill.intensity = 1.5;
+        coolFill.intensity = 1.45;
+        scene.fog.color.setHex(0x162033);
+      }
+      sctx.fillStyle = g;
+      sctx.fillRect(0, 0, 32, 512);
+      skyTex.needsUpdate = true;
+    }
+    applyTimeOfDayLighting();
+    setInterval(applyTimeOfDayLighting, 60000);
 
     // Warm Wooden Parquet Office Floor + Carpet (Fully Enclosed 1-Room Studio)
     function createWoodFloorTexture() {
@@ -693,13 +736,16 @@
         ctx.font = "bold 34px system-ui, sans-serif";
         ctx.fillText("TIM & AUTOMATION", 1404, 218);
 
+        const igSub = meta.igPromo?.lastAppName
+          ? `IG 10:00 · ${meta.igPromo.lastAppName}`
+          : "IG 10:00 WIB • @thofficial.id";
         const items = [
           ['CEO Router', 'Auto-Router Pi', '#38bdf8'],
           ['Agent Coder', meta.agents?.coder?.model || 'gpt-5.6-luna', '#60a5fa'],
           ['Agent Writer', meta.agents?.writer?.model || 'gpt-5.6-luna', '#f472b6'],
-          ["Server Sentry", "Monitor 5m + Auto-Diagnose", "#34d399"],
-          ["TH Blog & Promo", "Blog 15m • IG Promo 10:00", "#facc15"],
-          ["Briefing & Backup", "08:00 WIB • Backup 02:00", "#a78bfa"],
+          ["Server Sentry", window.__sentryAlert ? "ALERT! Cek Server Rack" : "Monitor 5m + Auto-Diagnose", window.__sentryAlert ? "#ef4444" : "#34d399"],
+          ["Promo IG & Blog", igSub, "#facc15"],
+          ["Shopee & Ads", "Auto-Post • Meta Ads Active", "#a78bfa"],
         ];
 
         items.forEach(([title, sub, col], i) => {
@@ -1104,9 +1150,9 @@
 
       const wanderWaypoints = {
         ceo: [new THREE.Vector3(-1.8, 0, 1.4), new THREE.Vector3(1.8, 0, 1.4), new THREE.Vector3(0, 0, 1.6)],
-        coder: [new THREE.Vector3(1.8, 0, 0.2), new THREE.Vector3(1.4, 0, 1.4)],
-        writer: [new THREE.Vector3(-1.8, 0, 0.2), new THREE.Vector3(1.8, 0, 0.8)],
-        sentry: [new THREE.Vector3(2.4, 0, 0.9), new THREE.Vector3(-2.0, 0, 1.0)],
+        coder: [new THREE.Vector3(1.8, 0, 0.2), new THREE.Vector3(11.6, 0, 1.0)],
+        writer: [new THREE.Vector3(-1.8, 0, 0.2), new THREE.Vector3(2.4, 0, 1.0)],
+        sentry: [new THREE.Vector3(7.6, 0, -0.3), new THREE.Vector3(-2.0, 0, 1.0)],
       }[id] || [new THREE.Vector3(0.8, 0, 1.2)];
       const phaseOffset = { ceo: 0.4, coder: 1.9, writer: 3.4, sentry: 5.1 }[id] || 0;
 
@@ -1309,8 +1355,17 @@
       const targetAgent = agents[role] || agents.coder;
       agents.ceo.state = "working";
       agents.ceo.el.classList.add("working");
-      agents.ceo.delegatingUntil = performance.now() + 1150;
+      agents.ceo.delegatingUntil = performance.now() + 2600;
       agents.ceo.lookTargetY = role === "coder" ? -0.75 : (role === "writer" ? 0.75 : 0);
+      if (agents.ceo.wander) {
+        const dest = role === "coder"
+          ? new THREE.Vector3(-2.7, 0, 1.6)
+          : (role === "writer" ? new THREE.Vector3(2.7, 0, 1.6) : new THREE.Vector3(0, 0, -2.4));
+        agents.ceo.wander.target.copy(dest);
+        agents.ceo.wander.walkingToCollaborate = true;
+        agents.ceo.wander.mode = "walking_out";
+        agents.ceo.wander.nextSwitchAt = performance.now() + 2400;
+      }
       spawnPulseRing(agents.ceo.posVec, 0x38bdf8);
       spawnDelegationArc(agents.ceo.posVec, targetAgent.posVec, targetAgent.colorHex);
       setTimeout(() => {
@@ -1480,6 +1535,14 @@
           a.el.classList.toggle("working", a.state === "working");
         }
 
+        const sentryTask = String(o.agents?.sentry?.lastTask || "").toLowerCase();
+        const hasFailedActivity = dailyActivity.some((item) => item.status === "failed");
+        window.__sentryAlert = /error|fail|down|alert|restart|503/.test(sentryTask) || hasFailedActivity;
+        if (window.__sentryAlert && agents.sentry?.wander && agents.sentry.wander.mode === "seated") {
+          agents.sentry.wander.target.set(7.6, 0, -0.3);
+          agents.sentry.wander.mode = "walking_out";
+          agents.sentry.wander.nextSwitchAt = performance.now() + 4500;
+        }
         activityBoard.draw(o.events || [], o);
         const projectActivity = document.getElementById('projectActivity');
         if (projectActivity) {
@@ -1632,7 +1695,13 @@
 
       for (const su of screenUpdaters) su.draw(t, su.getWorking(), su.getDone ? su.getDone() : false);
       leds.forEach((led, idx) => {
-        led.material.color.setHex(Math.sin(t * 3.5 + idx * 1.1) > 0 ? 0x34d399 : 0x065f46);
+        const fast = window.__sentryAlert ? 9.0 : 3.5;
+        const on = Math.sin(t * fast + idx * 1.1) > 0;
+        if (window.__sentryAlert) {
+          led.material.color.setHex(on ? 0xef4444 : 0x7f1d1d);
+        } else {
+          led.material.color.setHex(on ? 0x34d399 : 0x065f46);
+        }
       });
 
       const nowMs = performance.now();
@@ -1707,7 +1776,7 @@
         const isCelebrating = (a.celebratingUntil || 0) > nowMs;
         const isDelegating = (a.delegatingUntil || 0) > nowMs;
         const w = a.wander;
-        const busyAtDesk = a.state === "working" || isCelebrating || isDelegating;
+        const busyAtDesk = ((a.state === "working" || isDelegating) && !w.walkingToCollaborate) || isCelebrating;
 
         if (busyAtDesk && (w.mode === "walking_out" || w.mode === "at_spot")) {
           w.mode = "walking_back";
@@ -1744,6 +1813,7 @@
               w.nextSwitchAt = nowMs + 3200 + Math.random() * 2800;
             } else {
               w.mode = "seated";
+              w.walkingToCollaborate = false;
               w.nextSwitchAt = nowMs + 9000 + Math.random() * 9000;
             }
           }

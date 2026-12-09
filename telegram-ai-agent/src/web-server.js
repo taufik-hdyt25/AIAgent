@@ -1076,6 +1076,20 @@ export function createWebServer() {
 
         const dailyActivity = await getProjectActivity();
 
+        let igPromo = null;
+        try {
+          const igPath = path.join(os.homedir(), ".th-agent", "data", "ig-promo-state.json");
+          const rawIg = JSON.parse(await fsPromises.readFile(igPath, "utf8"));
+          const entries = Object.values(rawIg?.apps || rawIg || {}).filter((x) => x && typeof x === "object" && x.lastPostedAt);
+          entries.sort((a, b) => Date.parse(b.lastPostedAt) - Date.parse(a.lastPostedAt));
+          if (entries[0]) {
+            igPromo = {
+              lastAppName: entries[0].appName || entries[0].appId || "App",
+              lastPostedAt: entries[0].lastPostedAt,
+            };
+          }
+        } catch {}
+
         const coder = resolveSpecialist({ userMessage: 'perbaiki bug' });
         const writer = resolveSpecialist({ userMessage: 'buat caption' });
 
@@ -1083,6 +1097,7 @@ export function createWebServer() {
           ok: true,
           office: {
             dailyActivity,
+            igPromo,
             autoSpecialist: String(parsed.PI_AUTO_SPECIALIST ?? process.env.PI_AUTO_SPECIALIST ?? "true") !== "false",
             uptimeSec: Math.round(process.uptime()),
             ramUsedPct: usedPct,
