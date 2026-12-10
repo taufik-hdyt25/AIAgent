@@ -312,35 +312,67 @@ async function compositeSlideGraphic({ buffer, app, slide, slideIndex, totalSlid
     .toBuffer();
 }
 
+async function buildGradientFallbackBuffer(accent = "#7C3AED") {
+  const sharp = (await import("sharp")).default;
+  const bgSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080">
+    <defs>
+      <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#0F172A"/>
+        <stop offset="55%" stop-color="#1E1B4B"/>
+        <stop offset="100%" stop-color="#0B1326"/>
+      </linearGradient>
+    </defs>
+    <rect width="1080" height="1080" fill="url(#g)"/>
+    <circle cx="860" cy="200" r="260" fill="${accent}" fill-opacity="0.22"/>
+    <circle cx="200" cy="860" r="280" fill="${accent}" fill-opacity="0.16"/>
+  </svg>`;
+  return sharp(Buffer.from(bgSvg)).jpeg({ quality: 92 }).toBuffer();
+}
+
 async function generateCloudflareImage({ imagePrompt, appId, overlay = null }) {
   const { accountId, apiToken, model } = resolveCloudflareConfig();
   if (!accountId || !apiToken) {
     throw new Error("CLOUDFLARE_ACCOUNT_ID atau CLOUDFLARE_API_TOKEN belum diisi di .env.");
   }
-  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`;
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ prompt: imagePrompt }),
-    signal: AbortSignal.timeout(60_000),
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`Cloudflare image generation gagal (${res.status}): ${errText.slice(0, 180)}`);
+  const candidateModels = [...new Set([model, "@cf/black-forest-labs/flux-1-schnell"])];
+  let imageBuffer = null;
+  let lastError = null;
+
+  for (const candModel of candidateModels) {
+    try {
+      const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${candModel}`;
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ prompt: imagePrompt }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        throw new Error(`Cloudflare image generation gagal (${res.status}): ${errText.slice(0, 180)}`);
+      }
+      const contentType = res.headers.get("content-type") || "";
+      if (contentType.includes("application/json")) {
+        const json = await res.json();
+        const b64 = json?.result?.image;
+        if (!b64) throw new Error("Cloudflare tidak mengembalikan data gambar.");
+        imageBuffer = Buffer.from(b64, "base64");
+      } else {
+        imageBuffer = Buffer.from(await res.arrayBuffer());
+      }
+      break;
+    } catch (err) {
+      lastError = err;
+      console.warn(`[IgPromo] Model gambar ${candModel} gagal (${err.message}), mencoba cadangan...`);
+    }
   }
 
-  let imageBuffer;
-  const contentType = res.headers.get("content-type") || "";
-  if (contentType.includes("application/json")) {
-    const json = await res.json();
-    const b64 = json?.result?.image;
-    if (!b64) throw new Error("Cloudflare tidak mengembalikan data gambar.");
-    imageBuffer = Buffer.from(b64, "base64");
-  } else {
-    imageBuffer = Buffer.from(await res.arrayBuffer());
+  if (!imageBuffer) {
+    console.warn(`[IgPromo] Semua model Cloudflare gagal (${lastError?.message || "unknown"}), memakai gradient fallback.`);
+    imageBuffer = await buildGradientFallbackBuffer(overlay?.app?.accentColor || "#7C3AED");
   }
 
   if (overlay) {
@@ -550,8 +582,14 @@ export function initIgPromoScheduler(bot) {
     const hrs = (ms / (1000 * 3600)).toFixed(2);
     console.log(`[IgPromo] Terjadwal dalam ${hrs} jam (10:00 ${TIMEZONE}).`);
     dailyTimer = setTimeout(async () => {
-      await runIgPromoPipeline({ bot }).catch((err) => {
-        console.error("[IgPromo] Gagal menjalankan jadwal harian:", err?.message || err);
+      console.log(`[IgPromo] Menjalankan jadwal harian 10:00 ${TIMEZONE}...`);
+      await runIgPromoPipeline({ bot }).catch(async (err) => {
+        const msg = err?.message || String(err);
+        console.error("[IgPromo] Gagal menjalankan jadwal harian:", msg);
+        const adminId = String(process.env.ALLOWED_USER_ID || "").split(",")[0]?.trim();
+        if (bot && adminId) {
+          await bot.api.sendMessage(adminId, `⚠️ Jadwal Promo IG 10:00 WIB gagal: ${msg}`).catch(() => {});
+        }
       });
       scheduleNext();
     }, ms);
